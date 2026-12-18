@@ -1,6 +1,6 @@
 /* Karobar service worker: makes the game installable and lets it open quickly (and offline for local games).
    Always tries the network first so players get updates; falls back to the saved copy. Never touches game traffic. */
-const CACHE = 'karobar-v1';
+const CACHE = 'desitycoon-v2';
 const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/js/data.js', '/js/engine.js', '/js/ai.js', '/js/scene3d.js', '/js/sound.js',
   '/js/wsclient.js', '/js/voice.js', '/js/ui.js', '/icons/icon-192.png', '/icons/icon-512.png', '/icons/apple-touch-icon.png',
   'https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js'];

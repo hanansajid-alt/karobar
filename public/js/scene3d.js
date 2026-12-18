@@ -53,8 +53,11 @@
     g.fillStyle = '#0b4d34'; g.fillRect(-inner * 0.42, -inner * 0.11, inner * 0.84, inner * 0.22);
     g.strokeStyle = '#f3cc2f'; g.lineWidth = u * 0.12; g.strokeRect(-inner * 0.4, -inner * 0.095, inner * 0.8, inner * 0.19);
     g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '900 ' + (u * 1.9) + 'px "Baloo 2", "Arial Black", sans-serif';
-    g.fillText('KAROBAR', 0, -u * 0.15);
+    var title = 'DESI TYCOON', fs = u * 1.9;
+    g.font = '900 ' + fs + 'px "Baloo 2", "Arial Black", sans-serif';
+    var tw = g.measureText(title).width, maxW = inner * 0.74;
+    if (tw > maxW) { fs *= maxW / tw; g.font = '900 ' + fs + 'px "Baloo 2", "Arial Black", sans-serif'; }
+    g.fillText(title, 0, -u * 0.15);
     g.fillStyle = '#f3cc2f'; g.font = '700 ' + (u * 0.5) + 'px "Baloo 2", Arial, sans-serif';
     g.fillText('PAKISTAN EDITION', 0, u * 1.15);
     g.restore();

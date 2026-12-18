@@ -1,4 +1,4 @@
-# Karobar — Pakistan Edition
+# Desi Tycoon — Pakistan Edition
 
 An online 3D property-trading board game for 2–6 players, with a Pakistan theme. It runs in Chrome, Safari, Edge or Firefox on Mac and Windows. One server runs every game, so it doesn't matter whose laptop goes to sleep.
 
