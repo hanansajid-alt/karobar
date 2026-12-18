@@ -1,0 +1,30 @@
+# Karobar — Pakistan Edition
+
+An online 3D property-trading board game for 2–6 players, with a Pakistan theme. It runs in Chrome, Safari, Edge or Firefox on Mac and Windows. One server runs every game, so it doesn't matter whose laptop goes to sleep.
+
+- Roll dice that bounce and tumble, then buy streets from Qissa Khwani to Clifton.
+- Build houses and hotels, trade, auction, mortgage, and bankrupt your friends.
+- Choose Classic, Tycoon, Land Baron or Architect mode. Add the speed die, house rules or a round limit if you like.
+- Bots fill empty seats. If someone drops out, a bot plays for them until they come back.
+
+## Play
+
+Open the game's web address and choose **Play online**. Type your name and click **Create a room**, then send the invite link to your friends. When everyone has joined, start the game.
+
+## Run it yourself
+
+```
+npm install
+npm start          # http://localhost:3000
+```
+
+## Deploy free on Render
+
+1. Sign in at https://render.com with GitHub.
+2. Click **New → Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml`.
+3. When it's live, copy the address (for example `https://karobar.onrender.com`).
+4. Optional, to keep it awake: in this repository go to **Settings → Secrets and variables → Actions → Variables**. Add a variable named `GAME_URL` with that address. The *Keep game server awake* workflow then pings it every 10 minutes.
+
+## How it works
+
+`server.js` (Node, Express, Socket.IO) holds each room's game state and applies the rules from `public/js/engine.js`. It also runs the bots from `public/js/ai.js`. Browsers send actions and draw the 3D board with three.js. The rules are original code, and all names and art are original.

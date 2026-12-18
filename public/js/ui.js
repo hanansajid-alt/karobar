@@ -1,0 +1,779 @@
+/* Karobar UI controller: lobby, HUD, modals, animation queue, bots, online glue. */
+(function () {
+  var K = window.K, E = K.Engine, B = K.BOARD, Scene = K.Scene, Snd = K.Sound;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+
+  // this tab's player id (kept across reloads of the same tab so you can rejoin a game)
+  var myCid = (function () { function mk() { return 'p' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6); } try { var c = sessionStorage.getItem('kb-pid'); if (!c) { c = mk(); sessionStorage.setItem('kb-pid', c); } return c; } catch (e) { return mk(); } })();
+  var prefs = { fast: false, low: false };
+  try { prefs.fast = localStorage.getItem('kb-fast') === '1'; prefs.low = localStorage.getItem('kb-low') === '1'; } catch (e) { }
+
+  var G = {
+    mode: null, st: null, sock: null, room: null, roomCode: null, queue: [], animating: false, lastEv: 0, view: null,
+    waiting: false, botTimer: null, shownTrade: 0, shownWin: false, tab: 'online', away: []
+  };
+  var BOT_NAMES = ['Ali', 'Sana', 'Bilal', 'Hira', 'Zain', 'Ayesha'];
+
+  // ================= LOBBY =================
+  function tokOptions(sel) { return K.TOKENS.map(function (t, i) { return '<option value="' + i + '"' + (i === sel ? ' selected' : '') + '>' + t.name + '</option>'; }).join(''); }
+  var savedName = (function () { try { return localStorage.getItem('kb-name') || ''; } catch (e) { return ''; } })();
+  function saveName(n) { try { localStorage.setItem('kb-name', n); } catch (e) { } }
+  var localSeats = [{ nm: savedName || 'Player 1', tk: 0, bot: false }, { nm: 'Ali', tk: 1, bot: true }];
+  function renderLocalSeats() {
+    $('seats').innerHTML = localSeats.map(function (s, i) {
+      return '<div class="seat"><span class="dot" style="background:' + K.COLORS[i] + '"></span>' +
+        '<input data-i="' + i + '" data-f="nm" value="' + esc(s.nm) + '" maxlength="14" aria-label="Name">' +
+        '<select data-i="' + i + '" data-f="tk" aria-label="Token">' + tokOptions(s.tk) + '</select>' +
+        '<select data-i="' + i + '" data-f="bot" aria-label="Type"><option value="0"' + (s.bot ? '' : ' selected') + '>Human</option><option value="1"' + (s.bot ? ' selected' : '') + '>Bot</option></select>' +
+        '<button class="x" data-del="' + i + '" aria-label="Remove"' + (localSeats.length <= 2 ? ' disabled' : '') + '>\u00d7</button></div>';
+    }).join('');
+    $('addSeat').disabled = localSeats.length >= 6;
+  }
+  $('seats').addEventListener('input', function (e) {
+    var i = +e.target.dataset.i, f = e.target.dataset.f; if (isNaN(i)) return;
+    if (f === 'nm') localSeats[i].nm = e.target.value;
+    if (f === 'tk') localSeats[i].tk = +e.target.value;
+    if (f === 'bot') localSeats[i].bot = e.target.value === '1';
+  });
+  $('seats').addEventListener('click', function (e) { var d = e.target.dataset.del; if (d !== undefined) { localSeats.splice(+d, 1); renderLocalSeats(); } });
+  $('addSeat').onclick = function () {
+    if (localSeats.length >= 6) return;
+    var used = localSeats.map(function (s) { return s.tk; });
+    var tk = [0, 1, 2, 3, 4, 5].filter(function (t) { return used.indexOf(t) < 0; })[0];
+    localSeats.push({ nm: BOT_NAMES[localSeats.length % 6], tk: tk, bot: true }); renderLocalSeats();
+  };
+
+  // settings
+  $('sMode').innerHTML = Object.keys(K.MODES).map(function (k) { return '<option value="' + k + '">' + K.MODES[k].name + '</option>'; }).join('');
+  function modeUI() {
+    var m = K.MODES[$('sMode').value];
+    $('sTarget').classList.toggle('hide', !m.target);
+    if (m.target && $('sTarget').dataset.mode !== $('sMode').value) { $('sTarget').value = m.target; $('sTarget').dataset.mode = $('sMode').value; }
+    $('sModeDesc').textContent = m.desc + (m.target ? ' Target in ' + m.unit + '.' : '');
+  }
+  $('sMode').onchange = modeUI;
+  $('houseRules').innerHTML = Object.keys(K.HOUSE_RULES).map(function (k) { var r = K.HOUSE_RULES[k]; return '<label class="chk"><input type="checkbox" id="hr-' + k + '"><span>' + r.name + '<small>' + r.desc + '</small></span></label>'; }).join('');
+  $('settingsBox').addEventListener('change', function () { if (G.mode === 'online' && G.room && G.room.host === myCid) G.sock.emit('settings', readSettings()); });
+  $('sTarget').addEventListener('input', function () { if (G.mode === 'online' && G.room && G.room.host === myCid) G.sock.emit('settings', readSettings()); });
+  function readSettings() {
+    var rules = {}; Object.keys(K.HOUSE_RULES).forEach(function (k) { if ($('hr-' + k).checked) rules[k] = 1; });
+    var mode = $('sMode').value;
+    return { mode: mode, target: K.MODES[mode].target ? Math.max(1, +$('sTarget').value || K.MODES[mode].target) : 0, speed: $('sSpeed').checked, turnLimit: +$('sLimit').value, rules: rules };
+  }
+  function settingsText(s) {
+    var bits = [K.MODES[s.mode].name + (s.target ? ' (' + (s.mode === 'tycoon' ? K.fmt(s.target) : s.target + ' ' + K.MODES[s.mode].unit) + ')' : '')];
+    if (s.speed) bits.push('Speed die');
+    if (s.turnLimit) bits.push(s.turnLimit + ' rounds');
+    Object.keys(s.rules || {}).forEach(function (k) { bits.push(K.HOUSE_RULES[k].name); });
+    return bits.join(' \u00b7 ');
+  }
+  $('pLow').checked = prefs.low;
+  $('pLow').onchange = function () { prefs.low = this.checked; try { localStorage.setItem('kb-low', prefs.low ? '1' : '0'); } catch (e) { } lobErr(prefs.low ? 'Low graphics will apply after you reload the page.' : ''); };
+
+  // tabs
+  function showTab(t) {
+    G.tab = t;
+    document.querySelectorAll('.tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+    ['local', 'online'].forEach(function (k) { $('tab-' + k).classList.toggle('hide', k !== t); });
+    lobbyButtons(); lobErr('');
+  }
+  document.querySelector('.tabs').addEventListener('click', function (e) {
+    var t = e.target.dataset.tab; if (!t) return;
+    if (G.room && t === 'local') return lobErr('Leave the room first.');
+    showTab(t);
+  });
+  function lobbyButtons() {
+    var online = G.tab === 'online', inRoom = !!G.room, host = inRoom && G.room.host === myCid;
+    $('settingsBox').classList.toggle('hide', online && !host);
+    $('startBtn').classList.toggle('hide', online && !host);
+    $('startBtn').textContent = online ? 'Start game' : 'Start game';
+  }
+  $('oTok').innerHTML = tokOptions(0); $('oTok2').innerHTML = tokOptions(0);
+  $('oName').value = savedName;
+  function lobErr(t) { $('lobErr').textContent = t || ''; }
+
+  $('startBtn').onclick = function () {
+    Snd.unlock();
+    if (G.tab === 'local') {
+      var players = localSeats.map(function (s, i) { return { name: (s.nm || '').trim() || 'Player ' + (i + 1), token: s.tk, color: i, bot: s.bot, cid: '' }; });
+      G.mode = 'local';
+      startGame(E.newGame(readSettings(), players, (Math.random() * 1e9) | 0));
+    } else if (G.room) {
+      G.sock.emit('start', { settings: readSettings() }, function (r) { if (!r.ok) lobErr(r.err); });
+    }
+  };
+
+  // ----- online (game server) -----
+  function connect() {
+    if (window.NO_SERVER || typeof window.io !== 'function') {
+      $('srvNote').textContent = 'Online play needs the Karobar server. Open the game from its web address to play with friends.';
+      $('createBtn').disabled = $('joinBtn').disabled = true;
+      return;
+    }
+    var sock = window.io({ transports: ['websocket', 'polling'] });
+    G.sock = sock;
+    sock.on('connect', function () {
+      sock.emit('hello', { pid: myCid }, function () {
+        $('srvNote').textContent = 'Connected to the game server.';
+        var back = G.roomCode || (function () { try { return sessionStorage.getItem('kb-room'); } catch (e) { return null; } })();
+        if (back) joinRoom(back, true);
+      });
+    });
+    sock.on('disconnect', function () { $('srvNote').textContent = 'Reconnecting to the game server\u2026'; if (G.st && G.mode === 'online') toast('Connection lost. Reconnecting\u2026'); });
+    sock.on('connect_error', function () { $('srvNote').textContent = 'Can\u2019t reach the game server. Retrying\u2026'; });
+    sock.on('lobby', function (room) { G.room = room; G.roomCode = room.code; renderRoom(); });
+    sock.on('state', function (d) {
+      if (!d || !d.st) return;
+      G.away = d.away || [];
+      if (G.mode !== 'online' || !G.st || G.gid !== d.gid) {
+        G.mode = 'online'; G.gid = d.gid;
+        startGame(d.st, d.st.eid > 3);
+        return;
+      }
+      G.waiting = false;
+      ingest(d.st);
+    });
+    sock.on('chat', function (m) { chatLine(m); });
+    sock.on('chatlog', function (list) { (list || []).forEach(chatLine); });
+    sock.on('kicked', function () { G.room = null; G.roomCode = null; try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
+  }
+  function myName() { var n = $('oName').value.trim(); if (n) saveName(n); return n; }
+  $('createBtn').onclick = function () {
+    Snd.unlock();
+    var nm = myName(); if (!nm) { $('oName').focus(); return lobErr('Type your name first.'); }
+    lobErr('');
+    G.sock.emit('create', { name: nm, token: +$('oTok').value, settings: readSettings() }, function (r) { if (!r.ok) return lobErr(r.err); roomJoined(r.code); });
+  };
+  $('joinBtn').onclick = function () {
+    Snd.unlock();
+    var nm = myName(); if (!nm) { $('oName').focus(); return lobErr('Type your name first.'); }
+    var c = $('oCode').value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{5}$/.test(c)) return lobErr('The room code has 5 letters or digits.');
+    joinRoom(c, false);
+  };
+  function joinRoom(c, quiet) {
+    G.sock.emit('join', { code: c, name: myName() || 'Player', token: +$('oTok').value }, function (r) {
+      if (!r.ok) { if (!quiet) lobErr(r.err); try { sessionStorage.removeItem('kb-room'); } catch (e) { } G.roomCode = null; return; }
+      roomJoined(r.code);
+      G.sock.emit('reclaim');
+    });
+  }
+  function roomJoined(code) {
+    G.roomCode = code; lobErr('');
+    try { sessionStorage.setItem('kb-room', code); } catch (e) { }
+    try { history.replaceState(null, '', '#' + code); } catch (e) { }
+  }
+  function inviteLink() { return location.origin + location.pathname + '#' + (G.room ? G.room.code : ''); }
+  function renderRoom() {
+    var r = G.room;
+    $('onIdle').classList.toggle('hide', !!r); $('onRoom').classList.toggle('hide', !r);
+    if (!r) { lobbyButtons(); return; }
+    var host = r.host === myCid;
+    $('oCodeShow').textContent = r.code;
+    $('linkText').textContent = 'Invite link: ' + inviteLink();
+    $('oSeats').innerHTML = r.seats.map(function (s, i) {
+      return '<div class="seat" style="grid-template-columns:28px minmax(0,1fr) auto 36px"><span class="dot" style="background:' + K.COLORS[i] + '"></span><b>' + esc(s.name) + '</b><span class="note">' + esc(K.TOKENS[s.token].name) +
+        (s.bot ? ' \u00b7 bot' : s.pid === r.host ? ' \u00b7 host' : '') + (s.pid === myCid ? ' \u00b7 you' : '') + (!s.online ? ' \u00b7 offline' : '') + '</span>' +
+        (host && s.pid !== myCid ? '<button class="x" data-kick="' + esc(s.pid) + '" aria-label="Remove">\u00d7</button>' : '<span></span>') + '</div>';
+    }).join('');
+    $('oAddBot').classList.toggle('hide', !host); $('oAddBot').disabled = r.seats.length >= 6;
+    var me = r.seats.filter(function (s) { return s.pid === myCid; })[0];
+    if (me) $('oTok2').value = me.token;
+    $('oSet').textContent = host ? 'You are the host: choose the rules below, then start.' : 'Game: ' + settingsText(r.settings) + '. Waiting for the host to start\u2026';
+    if (host && !G.settingsLoaded) { G.settingsLoaded = true; applySettingsToForm(r.settings); }
+    if (r.started && G.st && G.st.phase === 'over' && !host) $('oSet').textContent = 'Waiting for the host to start a new game\u2026';
+    lobbyButtons();
+  }
+  function applySettingsToForm(s) {
+    $('sMode').value = s.mode; modeUI(); if (s.target) $('sTarget').value = s.target;
+    $('sSpeed').checked = !!s.speed; $('sLimit').value = String(s.turnLimit || 0);
+    Object.keys(K.HOUSE_RULES).forEach(function (k) { $('hr-' + k).checked = !!(s.rules && s.rules[k]); });
+  }
+  $('oSeats').addEventListener('click', function (e) { var k = e.target.dataset.kick; if (k) G.sock.emit('kick', k); });
+  $('oAddBot').onclick = function () { G.sock.emit('addBot'); };
+  $('oTok2').onchange = function () { G.sock.emit('token', +this.value); };
+  $('copyLink').onclick = function () { copy(inviteLink(), 'Invite link copied. Send it to your friends.'); };
+  $('leaveRoom').onclick = function () { leaveRoom(); };
+  function leaveRoom() {
+    if (G.sock) G.sock.emit('leave');
+    G.room = null; G.roomCode = null; G.settingsLoaded = false;
+    try { sessionStorage.removeItem('kb-room'); history.replaceState(null, '', location.pathname); } catch (e) { }
+    renderRoom();
+  }
+  function copy(text, ok) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast(ok); }, function () { toast(text); });
+    else toast(text);
+  }
+  function chatLine(m) {
+    if (!m || !m.text) return;
+    var d = document.createElement('div'); d.className = 'chat';
+    d.style.setProperty('--cc', K.COLORS[m.color] || '#fff');
+    var b = document.createElement('b'); b.textContent = m.name + ': ';
+    d.appendChild(b); d.appendChild(document.createTextNode(m.text));
+    $('logList').prepend(d);
+    if (G.st && Date.now() - (m.at || 0) < 5000) Snd.card();
+  }
+  $('chatForm').addEventListener('submit', function (e) {
+    e.preventDefault(); var t = $('chatIn').value.trim(); if (!t || !G.sock) return;
+    G.sock.emit('chat', t); $('chatIn').value = '';
+  });
+
+  // ================= GAME =================
+  function startGame(st, fromNet) {
+    G.st = st; G.queue = []; G.animating = false; G.shownWin = false; G.shownTrade = 0;
+    G.view = clone(st.own);
+    G.lastEv = fromNet ? st.eid : 0;
+    $('lobby').classList.add('hide'); $('hud').classList.remove('hide');
+    Scene.setSpin(false);
+    Scene.clearBoard();
+    Scene.setPlayers(st.pl);
+    Scene.layoutTokens(st);
+    Scene.syncBoard({ own: G.view, pl: st.pl });
+    Scene.setDay(st.round);
+    Scene.overview();
+    $('logList').innerHTML = '';
+    $('codePill').textContent = G.mode === 'online' && G.roomCode ? 'Room ' + G.roomCode : '';
+    $('chatForm').classList.toggle('hide', G.mode !== 'online');
+    G.cashShown = st.pl.map(function (p) { return p.cash; });
+    Scene.setActive(st.turn, K.COLORS[st.pl[st.turn].c]);
+    ingest(st);
+  }
+  function mine(seat) {
+    var p = G.st && G.st.pl[seat]; if (!p || p.bot || p.out) return false;
+    return G.mode === 'local' ? true : p.cid === myCid;
+  }
+  function standIn(seat) { var p = G.st && G.st.pl[seat]; return G.mode === 'online' && p && p.bot && p.cid === myCid;
+  }
+  function dispatch(seat, a) {
+    Snd.unlock();
+    if (G.mode === 'online') {
+      G.waiting = true; renderBar();
+      clearTimeout(G.waitT); G.waitT = setTimeout(function () { G.waiting = false; renderBar(); }, 6000);
+      G.sock.emit('act', { seat: seat, a: a }, function (r) { if (!r.ok) { G.waiting = false; toast(r.err); renderBar(); } });
+      return;
+    }
+    var r = E.apply(G.st, seat, a);
+    if (!r.ok) { toast(r.err); return; }
+    afterApply();
+  }
+  function afterApply() { ingest(G.st); }
+
+  // ----- event pipeline -----
+  function ingest(st) {
+    G.st = st;
+    var fresh = st.ev.filter(function (e) { return e.i > G.lastEv; });
+    if (fresh.length) {
+      // gap (missed states): resync board without animating the missing part
+      if (G.lastEv && fresh[0].i > G.lastEv + 1) { G.view = clone(st.own); }
+      G.lastEv = fresh[fresh.length - 1].i;
+      G.queue.push.apply(G.queue, fresh);
+    }
+    pump();
+    renderAll();
+  }
+  async function pump() {
+    if (G.animating) return;
+    G.animating = true; renderBar();
+    while (G.queue.length) {
+      var e = G.queue.shift();
+      try { await play(e); } catch (err) { console.error(err); }
+    }
+    G.animating = false;
+    G.view = clone(G.st.own);
+    Scene.syncBoard({ own: G.view, pl: G.st.pl });
+    Scene.layoutTokens(G.st);
+    Scene.overview();
+    if (G.st.phase !== 'over') Scene.setActive(G.st.turn, K.COLORS[G.st.pl[G.st.turn].c]); else Scene.setActive(-1);
+    renderAll();
+    if (G.mode === 'online' && G.sock) G.sock.emit('idle', G.st.eid);
+    scheduleBot();
+  }
+  function fast() { return prefs.fast; }
+  async function play(e) {
+    var st = G.st;
+    if (e.t) logLine(e);
+    switch (e.k) {
+      case 'roll':
+        Scene.highlight(-1);
+        $('diceShow').classList.add('hide');
+        await Scene.rollDice(e.d, fast());
+        showDice(e.d);
+        break;
+      case 'move':
+        if (e.j) Scene.setJumpTarget(e.p, e.to, e.to === K.JAIL);
+        await Scene.moveToken(e.p, e.f, e.s, e.j, fast() || Math.abs(e.s) > 12);
+        break;
+      case 'buy':
+        G.view[e.sq] = { o: e.p, h: 0, m: 0 }; Scene.syncBoard({ own: G.view, pl: st.pl }); Snd.cash();
+        deedFly(e.sq, e.p);
+        await sleep(fast() ? 500 : 1200); break;
+      case 'build':
+        if (G.view[e.sq]) G.view[e.sq].h = e.h; Scene.syncBoard({ own: G.view, pl: st.pl }); Snd.build();
+        await sleep(fast() ? 80 : 220); break;
+      case 'mort':
+        if (G.view[e.sq]) G.view[e.sq].m = e.m; Scene.syncBoard({ own: G.view, pl: st.pl }); break;
+      case 'trade': case 'bankrupt':
+        G.view = clone(st.own); Scene.syncBoard({ own: G.view, pl: st.pl });
+        if (e.k === 'bankrupt') { Snd.jail(); toast(e.t); await sleep(900); }
+        break;
+      case 'cash':
+        floatCash(e.p, e.a); if (e.a > 0) { Snd.cash(); Scene.coinBurst(e.p); } else Snd.pay(); break;
+      case 'rent':
+        toast(st.pl[e.p].n + ' pays ' + K.fmt(e.a) + ' rent to ' + st.pl[e.o].n); await sleep(fast() ? 300 : 700); break;
+      case 'card':
+        Snd.card(); await showCard(e); break;
+      case 'jail':
+        Snd.jail(); break;
+      case 'turn':
+        Snd.turn();
+        if (st.pl[e.p]) { Scene.setActive(e.p, K.COLORS[st.pl[e.p].c]); banner((mine(e.p) && G.mode === 'online' ? 'Your turn' : st.pl[e.p].n + '\u2019s turn'), K.COLORS[st.pl[e.p].c]); await sleep(fast() ? 400 : 900); }
+        break;
+      case 'round':
+        Scene.setDay(e.r); break;
+      case 'auction':
+        Scene.highlight(e.sq); break;
+      case 'win':
+        Snd.win(); Scene.confetti(); break;
+    }
+  }
+  function showDice(d) {
+    var el = $('diceShow');
+    var t = d[0] + ' + ' + d[1];
+    if (d.length > 2) t += '  \u00b7  ' + (d[2] === 'R' ? 'Rickshaw' : d[2] === 'B' ? 'Bus' : d[2]);
+    if (d[0] === d[1]) t += '  \u00b7  Doubles!';
+    el.textContent = t; el.classList.remove('hide');
+  }
+
+  // ----- bots (host and local only) -----
+  function banner(text, color) {
+    var b = $('banner'); b.innerHTML = ''; var s = document.createElement('span'); s.textContent = text; s.style.setProperty('--bc', color || '#0b4d34');
+    b.appendChild(s); b.classList.remove('hide'); clearTimeout(G.banT); G.banT = setTimeout(function () { b.classList.add('hide'); }, 1600);
+  }
+  function deedFly(sq, p) {
+    var s = B[sq], col = s.g ? K.GROUPS[s.g].color : '#0b4d34', dark = s.g === 'yellow' || s.g === 'sky';
+    var d = $('deedFly');
+    d.innerHTML = '<div class="d"><div class="h" style="background:' + col + ';color:' + (dark ? '#111' : '#fff') + '">' + esc(s.name) + '</div><div class="b"><div class="sold">SOLD</div><div>to ' + esc(G.st.pl[p].n) + '</div><div class="note" style="color:#555">' + K.fmt(s.price) + '</div></div></div>';
+    d.classList.remove('hide'); clearTimeout(G.deedT); G.deedT = setTimeout(function () { d.classList.add('hide'); }, 1950);
+  }
+  function scheduleBot() {
+    if (G.mode !== 'local' || !G.st || G.st.phase === 'over' || G.animating) return;
+    clearTimeout(G.botTimer);
+    var a = E.actor(G.st);
+    if (a < 0 || !G.st.pl[a].bot) return;
+    G.botTimer = setTimeout(function () {
+      if (G.animating || !G.st) return;
+      var who = E.actor(G.st); if (who < 0 || !G.st.pl[who].bot) return;
+      var act = K.AI.act(G.st), r = act ? E.apply(G.st, who, act) : { ok: false };
+      if (!r.ok) {
+        var tries = [{ t: 'end' }, { t: 'roll' }, { t: 'decline' }, { t: 'pass' }, { t: 'reject' }, { t: 'payDebt' }, { t: 'bankrupt' }, { t: 'bus', i: 2 }, { t: 'triple', sq: 0 }];
+        for (var i = 0; i < tries.length && !r.ok; i++) r = E.apply(G.st, who, tries[i]);
+      }
+      afterApply();
+    }, fast() ? 250 : 650);
+  }
+
+  // ================= RENDER =================
+  function renderAll() { if (!G.st) return; renderTop(); renderPlayers(); renderBar(); renderModals(); }
+  function renderTop() {
+    var st = G.st;
+    $('roundPill').textContent = 'Round ' + st.round + (st.set.turnLimit ? ' of ' + st.set.turnLimit : '');
+    $('potPill').textContent = st.set.rules.jackpot ? 'Jackpot ' + K.fmt(st.pot) : '';
+    $('sndBtn').textContent = Snd.on ? 'Sound on' : 'Sound off';
+    $('speedBtn') && ($('speedBtn').textContent = prefs.fast ? 'Fast' : 'Normal speed');
+  }
+  function renderPlayers() {
+    var st = G.st; if (!st) return;
+    var act = E.actor(st);
+    $('players').innerHTML = st.pl.map(function (p, i) {
+      var props = E.propsOf(st, i);
+      var chips = props.map(function (s) { var col = B[s].g ? K.GROUPS[B[s].g].color : B[s].t === 'station' ? '#333' : '#9aa'; return '<i style="background:' + col + '"' + (st.own[s].m ? ' class="m"' : '') + '></i>'; }).join('');
+      var badges = '';
+      if (p.out) badges += '<span class="badge">Bankrupt</span>';
+      if (p.jail) badges += '<span class="badge j">In jail</span>';
+      if (p.bot) badges += '<span class="badge">Bot</span>';
+      if (p.free.length) badges += '<span class="badge">Jail card \u00d7' + p.free.length + '</span>';
+      var offline = G.mode === 'online' && G.away && G.away[i];
+      if (offline) badges += '<span class="badge off">Offline</span>';
+      if (G.mode === 'online' && p.cid === myCid) badges += '<span class="badge">You</span>';
+      var isHost = G.mode === 'online' && G.room && G.room.host === myCid;
+      var seatBot = G.room && G.room.seats[i] && G.room.seats[i].bot;
+      var auto = isHost && p.cid !== myCid && !seatBot && !p.out ? '<button class="alt" data-auto="' + i + '" style="min-height:28px;padding:0 8px;font-size:11px">' + (p.bot ? 'Give back control' : 'Bot plays for them') + '</button>' : '';
+      return '<div class="pc' + (i === st.turn && st.phase !== 'over' ? ' turn' : '') + (p.out ? ' out' : '') + '" id="pc' + i + '" style="--c:' + K.COLORS[p.c] + '">' +
+        '<div class="nm">' + esc(p.n) + (i === act && st.phase !== 'over' ? ' \u25C0' : '') + '</div><div class="cash" data-i="' + i + '">' + K.fmt(G.cashShown && G.cashShown[i] !== undefined ? G.cashShown[i] : p.cash) + '</div>' +
+        '<div class="meta">' + K.TOKENS[p.tk].name + ' \u00b7 ' + props.length + ' props ' + badges + auto + '</div>' +
+        (chips ? '<div class="chips">' + chips + '</div>' : '') + '</div>';
+    }).join('');
+    countCash();
+  }
+  function countCash() {
+    var st = G.st; if (!st) return;
+    G.cashShown = G.cashShown || [];
+    st.pl.forEach(function (p, i) {
+      var from = G.cashShown[i] === undefined ? p.cash : G.cashShown[i], to = p.cash;
+      if (from === to) { G.cashShown[i] = to; return; }
+      var t0 = performance.now();
+      (function step() {
+        var k = Math.min(1, (performance.now() - t0) / 700), v = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+        G.cashShown[i] = v;
+        var el = document.querySelector('.cash[data-i="' + i + '"]'); if (el) el.textContent = K.fmt(v);
+        if (k < 1 && G.st && G.st.pl[i] && G.st.pl[i].cash === to) requestAnimationFrame(step); else G.cashShown[i] = G.st && G.st.pl[i] ? (k < 1 ? v : to) : to;
+      })();
+    });
+  }
+  $('players').addEventListener('click', function (e) {
+    var a = e.target.dataset.auto;
+    if (a !== undefined && G.mode === 'online') { G.sock.emit('autoplay', +a); }
+  });
+  function floatCash(p, a) {
+    var el = $('pc' + p); if (!el || !a) return;
+    var f = document.createElement('div'); f.className = 'float';
+    f.style.color = a > 0 ? '#7CFFB2' : '#ff8a8a'; f.textContent = (a > 0 ? '+' : '\u2212') + K.fmt(Math.abs(a)).replace('Rs ', 'Rs ');
+    el.appendChild(f); setTimeout(function () { f.remove(); }, 1500);
+  }
+  function logLine(e) {
+    var d = document.createElement('div'); d.textContent = e.t;
+    var l = $('logList'); l.prepend(d);
+    while (l.children.length > 120) l.lastChild.remove();
+  }
+
+  function btn(label, fn, cls, dis) { return { label: label, fn: fn, cls: cls, dis: dis }; }
+  function renderBar() {
+    var st = G.st; if (!st) return;
+    var msg = '', acts = [];
+    var act = E.actor(st), p = st.pl[st.turn], me = mine(act);
+    var who = act >= 0 ? st.pl[act].n : '';
+    var hl = -1;
+    if (G.animating) msg = '\u2026';
+    else if (G.waiting) msg = 'Sending\u2026';
+    else if (st.phase === 'over') { msg = '<em>' + esc(st.winWhy) + '</em>'; acts.push(btn('Results', showWin)); }
+    else if (standIn(act)) {
+      msg = 'You were away, so a bot is playing for you.';
+      acts.push(btn('Take back control', function () { G.sock.emit('reclaim'); }));
+    }
+    else if (!me) {
+      msg = st.phase === 'auction' ? auctionText(st) + ' \u2014 waiting for <em>' + esc(who) + '</em>' : st.phase === 'trade' ? esc(st.pl[st.pend.from].n) + ' offered a trade to <em>' + esc(who) + '</em>\u2026' : 'Waiting for <em>' + esc(who) + '</em>' + (st.pl[act] && st.pl[act].bot ? ' (bot thinking\u2026)' : '\u2026');
+      if (st.phase === 'trade' && mine(st.pend.from)) acts.push(btn('Withdraw offer', function () { dispatch(st.pend.from, { t: 'cancel' }); }, 'alt'));
+    } else {
+      var you = G.mode === 'local' && st.pl.filter(function (q) { return !q.bot; }).length > 1 ? esc(st.pl[act].n) + ', ' : '';
+      switch (st.phase) {
+        case 'roll':
+          if (p.jail) {
+            msg = you + 'you are in jail (try ' + (p.jt + 1) + ' of 3). Roll doubles, pay bail or use a card.';
+            acts.push(btn('Roll for doubles', function () { dispatch(act, { t: 'roll' }); }));
+            acts.push(btn('Pay ' + K.fmt(K.BAIL), function () { dispatch(act, { t: 'bail' }); }, 'alt', p.cash < K.BAIL));
+            if (p.free.length) acts.push(btn('Use jail card', function () { dispatch(act, { t: 'useFree' }); }, 'alt'));
+          } else {
+            msg = you + (st.dbl ? 'doubles! Roll again.' : 'your turn. Roll the dice!');
+            acts.push(btn('Roll dice', function () { dispatch(act, { t: 'roll' }); }, 'big'));
+          }
+          acts.push(btn('Manage', function () { openManage(act); }, 'alt'));
+          acts.push(btn('Trade', function () { openTrade(act); }, 'alt'));
+          break;
+        case 'buy':
+          var sq = st.pend.sq; hl = sq;
+          msg = 'Buy <em>' + esc(B[sq].name) + '</em> for ' + K.fmt(B[sq].price) + '? You have ' + K.fmt(p.cash) + '.';
+          acts.push(btn('Buy ' + K.fmt(B[sq].price), function () { dispatch(act, { t: 'buy' }); }, '', p.cash < B[sq].price));
+          acts.push(btn(st.set.rules.noAuction ? 'Don\u2019t buy' : 'Auction it', function () { dispatch(act, { t: 'decline' }); }, 'alt'));
+          acts.push(btn('Card', function () { openDeed(sq); }, 'alt'));
+          if (p.cash < B[sq].price) acts.push(btn('Raise cash', function () { openManage(act); }, 'alt'));
+          break;
+        case 'auction':
+          var a = st.pend; hl = a.sq;
+          msg = auctionText(st) + ' \u2014 <em>' + esc(who) + '</em>, your bid.';
+          [10, 50, 100].forEach(function (inc) { var v = a.hi + inc; acts.push(btn('Bid ' + K.fmt(v), function () { dispatch(act, { t: 'bid', a: v }); }, '', v > st.pl[act].cash)); });
+          acts.push(btn('Custom bid', function () { customBid(act); }, 'alt'));
+          acts.push(btn('Drop out', function () { dispatch(act, { t: 'pass' }); }, 'red'));
+          break;
+        case 'bus':
+          var o = st.pend.opts;
+          msg = you + 'the Bus! Move by one die or both.';
+          o.forEach(function (n, i) { acts.push(btn('Move ' + n + ' \u2192 ' + B[(p.pos + n) % 40].name, function () { dispatch(act, { t: 'bus', i: i }); })); });
+          break;
+        case 'triple':
+          msg = you + 'triples! <em>Click any square on the board</em> to go there.';
+          break;
+        case 'debt':
+          var d = st.pend;
+          msg = you + 'you owe <em>' + K.fmt(d.total) + '</em> and have ' + K.fmt(p.cash) + '. Sell buildings or mortgage property to raise cash.';
+          acts.push(btn('Manage property', function () { openManage(act); }));
+          acts.push(btn('Pay ' + K.fmt(d.total), function () { dispatch(act, { t: 'payDebt' }); }, 'alt', p.cash < d.total));
+          acts.push(btn('Declare bankruptcy', function () { confirmBox('Declare bankruptcy?', 'You will leave the game and your property goes to ' + (typeof d.to === 'number' && d.to >= 0 ? st.pl[d.to].n : 'the bank') + '.', function () { dispatch(act, { t: 'bankrupt' }); }); }, 'red'));
+          break;
+        case 'done':
+          msg = you + 'build, trade, or end your turn.';
+          acts.push(btn('End turn', function () { dispatch(act, { t: 'end' }); }, 'big'));
+          acts.push(btn('Manage', function () { openManage(act); }, 'alt'));
+          acts.push(btn('Trade', function () { openTrade(act); }, 'alt'));
+          break;
+        case 'trade':
+          msg = esc(st.pl[st.pend.from].n) + ' offered <em>' + esc(who) + '</em> a trade.';
+          acts.push(btn('Review offer', function () { G.shownTrade = 0; renderModals(); }));
+          break;
+      }
+    }
+    Scene.highlight(G.animating ? -1 : hl);
+    if (msg && msg[0] !== '<') msg = msg[0].toUpperCase() + msg.slice(1);
+    $('msg').innerHTML = msg;
+    var box = $('acts'); box.innerHTML = '';
+    if (!G.animating && !G.waiting) acts.forEach(function (b) {
+      var el = document.createElement('button'); el.textContent = b.label; if (b.cls) el.className = b.cls; el.disabled = !!b.dis;
+      el.onclick = b.fn; box.appendChild(el);
+    });
+  }
+  function auctionText(st) {
+    var a = st.pend;
+    return 'Auction: <em>' + esc(B[a.sq].name) + '</em> \u00b7 ' + (a.lead >= 0 ? 'top bid ' + K.fmt(a.hi) + ' by ' + esc(st.pl[a.lead].n) : 'no bids yet');
+  }
+  function customBid(seat) {
+    var a = G.st.pend, min = a.hi + 1;
+    modal('Your bid', '<p>Highest bid: ' + K.fmt(a.hi) + '. You have ' + K.fmt(G.st.pl[seat].cash) + '.</p><input type="number" id="cb" min="' + min + '" value="' + (a.hi + 25) + '" style="width:100%;border:1px solid #ccc">',
+      [{ label: 'Bid', fn: function () { var v = +$('cb').value; closeModal(); dispatch(seat, { t: 'bid', a: v }); } }]);
+  }
+
+  // ================= MODALS =================
+  var modalRefresh = null;
+  function modal(title, body, buttons, opts) {
+    opts = opts || {};
+    var m = $('modals');
+    m.innerHTML = '<div class="modal" id="mbg"><div class="mbox' + (opts.wide ? ' wide' : '') + '" role="dialog" aria-label="' + esc(title) + '"><div class="mhead"' + (opts.color ? ' style="background:' + opts.color + ';color:' + (opts.dark ? '#111' : '#fff') + '"' : '') + '><h2>' + title + '</h2>' + (opts.noClose ? '' : '<button class="x" id="mx">Close</button>') + '</div><div class="mbody">' + body + '</div><div class="mfoot" id="mfoot"></div></div></div>';
+    (buttons || []).forEach(function (b) { var el = document.createElement('button'); el.textContent = b.label; if (b.cls) el.className = b.cls; el.disabled = !!b.dis; el.onclick = b.fn; $('mfoot').appendChild(el); });
+    if (!opts.noClose) { $('mx').onclick = closeModal; $('mbg').addEventListener('click', function (e) { if (e.target.id === 'mbg') closeModal(); }); }
+    modalRefresh = opts.refresh || null;
+  }
+  function closeModal() { $('modals').innerHTML = ''; modalRefresh = null; }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && modalRefresh !== 'lock') closeModal(); });
+  function confirmBox(title, text, ok) { modal(title, '<p>' + esc(text) + '</p>', [{ label: 'Cancel', cls: 'alt', fn: closeModal }, { label: 'Yes', cls: 'red', fn: function () { closeModal(); ok(); } }]); }
+
+  function renderModals() {
+    var st = G.st; if (!st) return;
+    if (st.phase === 'over' && !G.shownWin && !G.animating) { G.shownWin = true; showWin(); return; }
+    if (st.phase === 'trade' && mine(st.pend.to) && !G.animating && G.shownTrade !== st.eid) { G.shownTrade = st.eid; showTradeOffer(); return; }
+    if (typeof modalRefresh === 'function') modalRefresh();
+  }
+
+  // ----- deed -----
+  function openDeed(sq) {
+    var st = G.st, s = B[sq];
+    var o = st && st.own[sq];
+    var body = '', color = '#0b4d34', dark = false;
+    if (s.t === 'prop') {
+      color = K.GROUPS[s.g].color; dark = s.g === 'yellow' || s.g === 'sky';
+      var lvl = o ? (o.h || (E.ownsGroup(st, o.o, s.g) ? -1 : 0)) : null;
+      var rows = [['Rent', s.rent[0]], ['Rent with full colour set', s.rent[0] * 2], ['With 1 house', s.rent[1]], ['With 2 houses', s.rent[2]], ['With 3 houses', s.rent[3]], ['With 4 houses', s.rent[4]], ['With a hotel', s.rent[5]]];
+      var curRow = lvl === null ? -1 : lvl === -1 ? 1 : lvl === 0 ? 0 : lvl + 1;
+      body += '<div class="deedtop">' + esc(s.city) + ' \u00b7 ' + K.GROUPS[s.g].name + ' set</div>';
+      body += '<table class="rent">' + rows.map(function (r, i) { return '<tr' + (i === curRow ? ' class="cur"' : '') + '><td>' + r[0] + '</td><td>' + K.fmt(r[1]) + '</td></tr>'; }).join('') + '</table>';
+      body += '<p>Houses cost ' + K.fmt(K.GROUPS[s.g].house) + ' each (hotel = 4 houses + 1). Mortgage value ' + K.fmt(s.price / 2) + '.</p>';
+    } else if (s.t === 'station') {
+      body += '<table class="rent">' + [1, 2, 3, 4].map(function (n) { return '<tr><td>Rent if ' + n + ' station' + (n > 1 ? 's are' : ' is') + ' owned</td><td>' + K.fmt(K.STATION_RENT[n]) + '</td></tr>'; }).join('') + '</table><p>Mortgage value ' + K.fmt(s.price / 2) + '.</p>';
+    } else if (s.t === 'util') {
+      body += '<p>If one utility is owned, rent is <b>4 \u00d7</b> the dice roll. If both are owned, rent is <b>10 \u00d7</b> the dice roll.</p><p>Mortgage value ' + K.fmt(s.price / 2) + '.</p>';
+    } else {
+      var info = { start: 'Collect Rs 200 every time you pass START.' + (st && st.set.rules.doubleGo ? ' Land exactly on it for Rs 400.' : ''), jail: 'Just visiting, unless you were sent here. To leave jail: roll doubles, pay Rs 50, or use a Get Out of Jail Free card. After three failed tries you must pay.', dhaba: st && st.set.rules.jackpot ? 'Land here to collect the jackpot: ' + K.fmt(st.pot) + '.' : 'A free rest stop. Nothing happens here.', gotojail: 'Go straight to jail. Do not pass START, do not collect Rs 200.', tax: 'Pay ' + K.fmt(s.amt) + ' to the bank.', qismat: 'Draw a Qismat card: travel, fines, fortune and surprises.', khazana: 'Draw a Khazana card: mostly money in or out.' };
+      body = '<p>' + info[s.t] + '</p>';
+    }
+    if (o) body += '<p><b>Owner:</b> ' + esc(st.pl[o.o].n) + (o.m ? ' (mortgaged)' : '') + (o.h ? ' \u00b7 ' + (o.h === 5 ? 'hotel' : o.h + ' house' + (o.h > 1 ? 's' : '')) : '') + '</p>';
+    else if (s.price) body += '<p><b>For sale:</b> ' + K.fmt(s.price) + '</p>';
+    var btns = [];
+    if (o && st && st.turn === o.o && mine(o.o)) btns.push({ label: 'Manage', fn: function () { openManage(o.o); } });
+    modal(esc(s.name), body, btns, { color: color, dark: dark });
+  }
+
+  // ----- manage -----
+  function openManage(seat) {
+    function draw() {
+      var st = G.st; if (!st) return;
+      var props = E.propsOf(st, seat), p = st.pl[seat];
+      var canAct = st.turn === seat && ['roll', 'done', 'buy', 'debt'].indexOf(st.phase) >= 0 && !G.animating;
+      var body = '<p>Cash: <b>' + K.fmt(p.cash) + '</b>' + (st.phase === 'debt' ? ' \u00b7 You owe <b>' + K.fmt(st.pend.total) + '</b>' : '') + '</p>';
+      if (!props.length) body += '<p>You don\u2019t own any property yet.</p>';
+      var order = props.slice().sort(function (a, b) { return a - b; });
+      body += order.map(function (s) {
+        var o = st.own[s], sd = B[s];
+        var col = sd.g ? K.GROUPS[sd.g].color : sd.t === 'station' ? '#333' : '#9aa';
+        var lvl = o.m ? 'Mortgaged' : sd.t === 'prop' ? (o.h === 5 ? 'Hotel' : o.h ? o.h + ' house' + (o.h > 1 ? 's' : '') : E.ownsGroup(st, seat, sd.g) ? 'Full set, no houses' : 'No set yet') : sd.t === 'station' ? E.countType(st, seat, 'station') + ' of 4 stations' : E.countType(st, seat, 'util') + ' of 2 utilities';
+        var b = '';
+        if (canAct) {
+          if (sd.t === 'prop' && st.phase !== 'debt') b += '<button data-a="build" data-s="' + s + '"' + (E.canBuild(st, seat, s) ? '' : ' disabled') + '>+ ' + (o.h === 4 ? 'Hotel' : 'House') + ' ' + K.fmt(K.GROUPS[sd.g].house) + '</button>';
+          if (sd.t === 'prop' && o.h) b += '<button class="alt" data-a="sell" data-s="' + s + '"' + (E.canSell(st, seat, s) ? '' : ' disabled') + '>Sell +' + K.fmt(K.GROUPS[sd.g].house / 2) + '</button>';
+          if (!o.m) b += '<button class="alt" data-a="mortgage" data-s="' + s + '"' + (E.canMortgage(st, seat, s) ? '' : ' disabled') + '>Mortgage +' + K.fmt(sd.price / 2) + '</button>';
+          else if (st.phase !== 'debt') b += '<button class="alt" data-a="unmortgage" data-s="' + s + '"' + (E.canUnmortgage(st, seat, s) ? '' : ' disabled') + '>Unmortgage ' + K.fmt(E.unmortgageCost(s)) + '</button>';
+        }
+        return '<div class="mrow"><span class="sw" style="background:' + col + '"></span><div><b>' + esc(sd.name) + '</b><small>' + lvl + '</small></div><div class="bt">' + b + '</div></div>';
+      }).join('');
+      if (!canAct) body += '<p class="note" style="color:#666">You can build, sell and mortgage on your own turn.</p>';
+      body += '<p class="note" style="color:#666">Build evenly across a colour set' + (st.set.rules.evenOff ? ' (house rule off)' : '') + '. Bank stock: ' + st.houses + ' houses, ' + st.hotels + ' hotels.</p>';
+      modal('Your property', body, [], { wide: true, refresh: draw });
+      $('modals').querySelector('.mbody').addEventListener('click', function (e) {
+        var a = e.target.dataset.a; if (!a) return;
+        dispatch(seat, { t: a, sq: +e.target.dataset.s });
+        if (G.mode !== 'guest') draw();
+      });
+    }
+    draw();
+  }
+
+  // ----- trade -----
+  function openTrade(seat) {
+    var st = G.st;
+    var others = st.pl.map(function (p, i) { return i; }).filter(function (i) { return i !== seat && !st.pl[i].out; });
+    if (!others.length) return toast('No one to trade with.');
+    var to = others[0];
+    function side(p, key) {
+      var props = E.propsOf(st, p);
+      var html = props.map(function (s) {
+        var blocked = B[s].g && E.groupHasBuildings(st, B[s].g);
+        return '<label><input type="checkbox" data-k="' + key + '" value="' + s + '"' + (blocked ? ' disabled' : '') + '><span class="sw" style="display:inline-block;width:10px;height:14px;border-radius:2px;background:' + (B[s].g ? K.GROUPS[B[s].g].color : '#555') + '"></span>' + esc(B[s].name) + (st.own[s].m ? ' (mortgaged)' : '') + (blocked ? ' (has buildings)' : '') + '</label>';
+      }).join('') || '<p class="note" style="color:#666">No property</p>';
+      html += '<div class="lbl" style="color:#555">Cash (max ' + K.fmt(st.pl[p].cash) + ')</div><input type="number" min="0" max="' + st.pl[p].cash + '" value="0" id="c-' + key + '">';
+      if (st.pl[p].free.length) html += '<label><input type="checkbox" id="j-' + key + '"> Get Out of Jail Free card</label>';
+      return html;
+    }
+    function draw() {
+      var body = '<div class="row" style="margin-bottom:10px">Trade with <select id="tTo">' + others.map(function (i) { return '<option value="' + i + '"' + (i === to ? ' selected' : '') + '>' + esc(st.pl[i].n) + '</option>'; }).join('') + '</select></div>' +
+        '<div class="tcols"><div class="tcol"><h3>You give</h3>' + side(seat, 'give') + '</div><div class="tcol"><h3>You get from ' + esc(st.pl[to].n) + '</h3>' + side(to, 'get') + '</div></div>';
+      modal('Propose a trade', body, [{ label: 'Cancel', cls: 'alt', fn: closeModal }, { label: 'Send offer', fn: send }], { wide: true });
+      $('tTo').onchange = function () { to = +this.value; draw(); };
+    }
+    function pick(key) {
+      var ps = Array.prototype.map.call(document.querySelectorAll('input[data-k="' + key + '"]:checked'), function (i) { return +i.value; });
+      var j = $('j-' + key) && $('j-' + key).checked ? 1 : 0;
+      return { c: Math.max(0, Math.floor(+$('c-' + key).value || 0)), ps: ps, j: j };
+    }
+    function send() { var a = { t: 'propose', to: to, give: pick('give'), get: pick('get') }; closeModal(); dispatch(seat, a); }
+    draw();
+  }
+  function describeSide(st, side) {
+    var bits = side.ps.map(function (s) { return '<span style="display:inline-block;width:10px;height:12px;border-radius:2px;background:' + (B[s].g ? K.GROUPS[B[s].g].color : '#555') + '"></span> ' + esc(B[s].name); });
+    if (side.c) bits.push(K.fmt(side.c));
+    if (side.j) bits.push('Get Out of Jail Free card');
+    return bits.length ? bits.join('<br>') : 'Nothing';
+  }
+  function showTradeOffer() {
+    var st = G.st, t = st.pend;
+    var body = '<div class="tcols"><div class="tcol"><h3>' + esc(st.pl[t.from].n) + ' gives you</h3><p>' + describeSide(st, t.give) + '</p></div><div class="tcol"><h3>You give</h3><p>' + describeSide(st, t.get) + '</p></div></div>';
+    modal('Trade offer for ' + esc(st.pl[t.to].n), body, [
+      { label: 'Reject', cls: 'red', fn: function () { closeModal(); dispatch(t.to, { t: 'reject' }); } },
+      { label: 'Accept', fn: function () { closeModal(); dispatch(t.to, { t: 'accept' }); } }
+    ], { wide: true });
+  }
+
+  // ----- cards -----
+  function showCard(e) {
+    var c = K.CARDS[e.d][e.c], q = e.d === 'qismat';
+    var who = G.st.pl[e.p] ? G.st.pl[e.p].n : '';
+    return new Promise(function (res) {
+      var m = $('modals');
+      var prev = m.innerHTML;
+      var wrap = document.createElement('div'); wrap.className = 'modal'; wrap.style.background = 'rgba(3,20,14,.35)';
+      wrap.innerHTML = '<div class="cardbig" style="background:' + (q ? '#f08a24' : '#2a7fd4') + '"><div class="deedtop">' + esc(who) + ' draws</div><h2>' + (q ? 'QISMAT ?' : 'KHAZANA \u25C6') + '</h2><p>' + esc(c.text) + '</p><button class="alt" style="background:#fff;color:#111">OK</button></div>';
+      document.body.appendChild(wrap);
+      var done = false;
+      function close() { if (done) return; done = true; wrap.remove(); res(); }
+      wrap.querySelector('button').onclick = close;
+      setTimeout(close, fast() ? 1600 : 3200);
+    });
+  }
+
+  // ----- win -----
+  function showWin() {
+    var st = G.st;
+    var rank = st.pl.map(function (p, i) { return { i: i, w: E.netWorth(st, i), out: p.out }; }).sort(function (a, b) { return (a.i === st.win ? -1 : b.i === st.win ? 1 : 0) || b.w - a.w; });
+    var body = '<p style="font-size:18px;font-weight:700">' + esc(st.winWhy) + '</p>' + rank.map(function (r, k) {
+      return '<div class="rank"><b>' + (k + 1) + '</b><span><span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:' + K.COLORS[st.pl[r.i].c] + '"></span> ' + esc(st.pl[r.i].n) + (r.out ? ' (bankrupt)' : '') + '</span><b>' + K.fmt(r.w) + '</b></div>';
+    }).join('');
+    var btns = [{ label: 'Back to lobby', cls: 'alt', fn: function () { closeModal(); leave(); } }];
+    if (G.mode === 'local') btns.push({ label: 'Play again', fn: function () { closeModal(); rematch(); } });
+    else if (G.room && G.room.host === myCid) btns.push({ label: 'Play again', fn: function () { closeModal(); G.sock.emit('rematch', {}, function (r) { if (!r.ok) toast(r.err); }); } });
+    else btns.push({ label: 'Close', fn: closeModal });
+    modal('<span style="color:#f3cc2f">\u2605</span> ' + esc(st.pl[st.win] ? st.pl[st.win].n : '') + ' wins!', body, btns);
+  }
+  function rematch() {
+    var st = G.st;
+    var pl = st.pl.map(function (p, i) { return { name: p.n, token: p.tk, color: p.c, bot: p.bot, cid: p.cid }; });
+    var set = st.set;
+    G.st = null; G.lastEv = 0;
+    startGame(E.newGame(set, pl, (Math.random() * 1e9) | 0));
+  }
+
+  function leave() {
+    clearTimeout(G.botTimer);
+    if (G.mode === 'online') leaveRoom();
+    G.mode = null; G.st = null; G.queue = []; G.animating = false;
+    Scene.clearBoard(); Scene.setActive(-1); Scene.setSpin(true);
+    $('hud').classList.add('hide'); $('lobby').classList.remove('hide'); closeModal();
+    showTab(G.tab);
+  }
+
+  // ----- rules -----
+  function showRules() {
+    var st = G.st;
+    var body = '<p><b>Goal:</b> ' + (st ? esc(K.MODES[st.set.mode].desc) : 'Be the last player standing.') + (st ? '<br><span class="note" style="color:#555">This game: ' + esc(settingsText(st.set)) + '</span>' : '') + '</p>' +
+      '<p><b>Your turn:</b> roll two dice and move. Doubles let you roll again, but three doubles in a row sends you to jail. Passing START pays Rs 200.</p>' +
+      '<p><b>Property:</b> land on an unowned street, station or utility to buy it. If you pass, it goes to auction for everyone. Owners collect rent; owning a full colour set doubles the base rent.</p>' +
+      '<p><b>Building:</b> with a full colour set, build houses evenly (up to 4) and then a hotel. Rent climbs steeply.</p>' +
+      '<p><b>Short on cash?</b> Sell buildings back at half price or mortgage property for half its price. Lifting a mortgage costs 10% extra. If you still can\u2019t pay, you\u2019re bankrupt.</p>' +
+      '<p><b>Speed die:</b> numbers add to your move. Rickshaw: move, then ride on to the next unowned property. Bus: pick one die or both. Triples: go anywhere.</p>' +
+      '<p><b>Trading:</b> on your turn, use Trade to swap property, cash and jail cards.</p>' +
+      '<p><b>Controls:</b> drag to rotate the board, scroll to zoom, click any square for its card.</p>';
+    modal('How to play', body, []);
+  }
+
+  // ----- misc UI -----
+  function toast(t) {
+    var d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.appendChild(d);
+    setTimeout(function () { d.remove(); }, 2700);
+  }
+  $('rulesBtn').onclick = showRules;
+  $('camBtn').onclick = function () { Scene.overview(); };
+  $('sndBtn').onclick = function () { Snd.toggle(); renderTop(); };
+  $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'A bot will take over your seat after a short while. You can rejoin with the room code.' : 'You will go back to the lobby.', leave); };
+  $('logMin').onclick = function () { $('log').classList.toggle('min'); this.textContent = $('log').classList.contains('min') ? 'Show' : 'Hide'; };
+  (function () {
+    var b = document.createElement('button'); b.className = 'tb'; b.id = 'speedBtn';
+    b.onclick = function () { prefs.fast = !prefs.fast; try { localStorage.setItem('kb-fast', prefs.fast ? '1' : '0'); } catch (e) { } renderTop(); };
+    $('top').insertBefore(b, $('sndBtn'));
+  })();
+
+  // ================= BOOT =================
+  function boot() {
+    renderLocalSeats(); modeUI();
+    var hashCode = (location.hash || '').replace('#', '').toUpperCase();
+    if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('oCode').value = hashCode; try { if (!sessionStorage.getItem('kb-room')) lobErr('You were invited to room ' + hashCode + '. Type your name and press Join.'); } catch (e) { } }
+    showTab(window.NO_SERVER || typeof window.io !== 'function' ? 'local' : 'online');
+    connect();
+    var stage = $('stage');
+    var go = function () {
+      try {
+        Scene.init(stage, { low: prefs.low });
+        Scene.setSpin(true);
+        Scene.onPick = function (sq) {
+          if (G.st && G.st.phase === 'triple' && mine(G.st.turn) && !G.animating) { dispatch(G.st.turn, { t: 'triple', sq: sq }); return; }
+          if (G.st) openDeed(sq);
+        };
+        Scene.onStep = function () { Snd.step(); };
+        Scene.onDiceSound = function () { Snd.dice(); };
+      } catch (e) {
+        console.error(e);
+        lobErr('3D graphics could not start on this computer (' + e.message + '). Try another browser such as Chrome.');
+      }
+    };
+    if (!window.THREE) { lobErr('The 3D engine could not load. Check your internet connection and reload.'); return; }
+    var fontReady = document.fonts && document.fonts.load ? Promise.race([document.fonts.load('800 40px "Baloo 2"'), sleep(2500)]) : Promise.resolve();
+    fontReady.then(go, go);
+  }
+  K.UI = { state: function () { return G; }, dispatch: dispatch, toast: toast };
+  // keep a local game through page updates
+  var hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) {
+    try { hot.snapshot(function () { return G.mode === 'local' && G.st ? { st: G.st } : {}; }); } catch (e) { }
+  }
+  function start(data) {
+    boot();
+    if (data && data.st && data.st.pl) { setTimeout(function () { G.mode = 'local'; startGame(data.st, true); }, 300); }
+  }
+  if (hot && hot.ready) hot.ready(start); else start(hot && hot.data || {});
+})();
