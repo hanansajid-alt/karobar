@@ -18,7 +18,13 @@ npm install
 npm start          # http://localhost:3000
 ```
 
-## Deploy free on Render
+## Deploy free on Hugging Face Spaces (no card needed)
+
+1. Create a Space at https://huggingface.co/new-space with the **Docker** SDK and the **Blank** template, on free CPU hardware.
+2. Add the two files from the `hf-space/` folder (`Dockerfile` and `README.md`) to the Space. The Space then pulls this repository and runs the server on port 7860.
+3. Your game is at `https://<your-username>-karobar.hf.space`. Every new commit here is picked up on the Space's next rebuild (click **Factory rebuild** in the Space settings).
+
+## Deploy on Render
 
 1. Sign in at https://render.com with GitHub.
 2. Click **New → Blueprint**, pick this repository and click **Apply**. Render reads `render.yaml`.
