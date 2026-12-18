@@ -137,7 +137,10 @@
       ingest(d.st);
     });
     sock.on('chat', function (m) { chatLine(m); });
-    sock.on('voice', function (list) { G.voice = Array.isArray(list) ? list : []; renderVoice(); if (G.st) renderPlayers(); if (G.room) renderRoom(); });
+    sock.on('voice', function (list) {
+      G.voice = (Array.isArray(list) ? list : []).map(function (x) { return typeof x === 'string' ? { pid: x, mic: true, spk: true } : x; });
+      renderVoice(); if (G.st) renderPlayers(); if (G.room) renderRoom();
+    });
     K.Voice.attach(sock, myCid);
     sock.on('chatlog', function (list) { (list || []).forEach(chatLine); });
     sock.on('kicked', function () { G.room = null; G.roomCode = null; try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
@@ -178,7 +181,7 @@
     $('linkText').textContent = 'Invite link: ' + inviteLink();
     $('oSeats').innerHTML = r.seats.map(function (s, i) {
       return '<div class="seat" style="grid-template-columns:28px minmax(0,1fr) auto 36px"><span class="dot" style="background:' + K.COLORS[i] + '"></span><b>' + esc(s.name) + '</b><span class="note">' + esc(K.TOKENS[s.token].name) +
-        (s.bot ? ' \u00b7 bot' : s.pid === r.host ? ' \u00b7 host' : '') + (s.pid === myCid ? ' \u00b7 you' : '') + (!s.online ? ' \u00b7 offline' : '') + ((G.voice || []).indexOf(s.pid) >= 0 ? ' \u00b7 <b style="color:#2ec27e">voice</b>' : '') + '</span>' +
+        (s.bot ? ' \u00b7 bot' : s.pid === r.host ? ' \u00b7 host' : '') + (s.pid === myCid ? ' \u00b7 you' : '') + (!s.online ? ' \u00b7 offline' : '') + (voiceOf(s.pid) ? ' \u00b7 <b style="color:#2ec27e">' + (voiceOf(s.pid).mic ? 'mic on' : 'listening') + '</b>' : '') + '</span>' +
         (host && s.pid !== myCid ? '<button class="x" data-kick="' + esc(s.pid) + '" aria-label="Remove">\u00d7</button>' : '<span></span>') + '</div>';
     }).join('');
     $('oAddBot').classList.toggle('hide', !host); $('oAddBot').disabled = r.seats.length >= 6;
@@ -223,6 +226,14 @@
     }
   }
   // ----- voice chat -----
+  function voiceOf(pid) { return (G.voice || []).filter(function (v) { return v && v.pid === pid; })[0] || null; }
+  var SV = function (inner) { return '<svg viewBox="0 0 24 24" aria-hidden="true">' + inner + '</svg>'; };
+  var VI = {
+    mic: SV('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>'),
+    micOff: SV('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/><path class="x" d="M4 4l16 16"/>'),
+    spk: SV('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6"/>'),
+    spkOff: SV('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path class="x" d="M16 9.5l5 5M21 9.5l-5 5"/>')
+  };
   G.talking = {};
   K.Voice.onSpeaking = function (pid, on) {
     G.talking[pid] = on;
@@ -231,31 +242,33 @@
   };
   K.Voice.onChange = renderVoice;
   function renderVoice() {
-    var V = K.Voice, on = V.on, small = window.innerWidth <= 600;
-    $('voiceBtn').classList.toggle('hide', G.mode !== 'online');
-    $('voiceBtn').textContent = on ? (small ? 'Mic on' : 'Leave voice') : (small ? 'Mic' : 'Join voice chat');
-    $('voiceBtn').title = on ? 'Leave voice chat' : 'Join voice chat';
-    $('voiceBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
-    $('voiceBtn').classList.toggle('live', on);
-    $('muteBtn').classList.toggle('hide', !on || G.mode !== 'online');
-    $('muteBtn').textContent = V.muted ? (small ? 'Unmute' : 'Unmute mic') : (small ? 'Mute' : 'Mute mic');
-    $('oVoice').textContent = on ? 'Leave voice chat' : 'Join voice chat';
-    $('oVoice').classList.toggle('live', on);
-
+    var V = K.Voice, online = G.mode === 'online';
+    [['micBtn', 'oMic', V.mic, 'Microphone', 'Mic'], ['spkBtn', 'oSpk', V.spk, 'Speaker', 'Speaker']].forEach(function (b) {
+      var top = $(b[0]), lob = $(b[1]), on = b[2];
+      var label = b[3] + (on ? ' on' : ' off') + ' \u2014 tap to turn ' + (on ? 'off' : 'on');
+      top.classList.toggle('hide', !online);
+      [top, lob].forEach(function (el) { el.classList.toggle('live', on); el.setAttribute('aria-pressed', on ? 'true' : 'false'); el.setAttribute('aria-label', label); el.title = label; });
+      top.querySelector('.lb').textContent = b[4];
+      lob.querySelector('.lb').textContent = b[4] + (on ? ' on' : ' off');
+    });
   }
   window.addEventListener('resize', function () { renderVoice(); });
-  $('oVoice').onclick = function () { $('voiceBtn').onclick(); };
-  $('voiceBtn').onclick = function () {
-    var V = K.Voice;
-    if (V.on) { V.leave(); toast('You left voice chat'); return; }
-    V.join().then(function () {
-      var n = (G.voice || []).filter(function (p) { return p !== myCid; }).length;
-      toast(n ? 'Voice chat on \u2014 you can talk now' : 'Voice chat on. Others hear you when they join too.');
+  function micToggle() {
+    var V = K.Voice, want = !V.mic;
+    V.setMic(want).then(function () {
+      if (want) toast(V.spk ? 'Mic on. Everyone in voice can hear you.' : 'Mic on. Turn on the speaker too to hear others.');
+      else toast('Mic off. Nobody can hear you.');
     }, function (err) {
-      toast(err && err.name === 'NotAllowedError' ? 'Microphone blocked. Allow the mic for this site in your browser, then try again.' : 'Couldn\u2019t start the microphone: ' + (err && err.message || err));
+      toast(err && err.name === 'NotAllowedError' ? 'Microphone blocked. Allow the mic for this site in your browser settings, then try again.' : 'Couldn\u2019t start the microphone: ' + (err && err.message || err));
     });
-  };
-  $('muteBtn').onclick = function () { K.Voice.toggleMute(); };
+  }
+  function spkToggle() {
+    var V = K.Voice, want = !V.spk;
+    V.setSpeaker(want);
+    toast(want ? 'Speaker on. You can hear players with their mic on.' : 'Speaker off. You won\u2019t hear anyone.');
+  }
+  $('micBtn').onclick = micToggle; $('oMic').onclick = micToggle;
+  $('spkBtn').onclick = spkToggle; $('oSpk').onclick = spkToggle;
 
   $('chatForm').addEventListener('submit', function (e) {
     e.preventDefault(); var t = $('chatIn').value.trim(); if (!t || !G.sock) return;
@@ -471,7 +484,8 @@
       if (offline) badges += '<span class="badge off">Offline</span>';
       if (G.mode === 'online' && p.cid === myCid) badges += '<span class="badge">You</span>';
       var auto = '';
-      if (G.mode === 'online' && G.voice && G.voice.indexOf(p.cid) >= 0) badges += '<span class="badge v">Voice</span>';
+      var vs = G.mode === 'online' && voiceOf(p.cid);
+      if (vs) badges += '<span class="badge v' + (vs.mic ? '' : ' mute') + '" title="' + (vs.mic ? 'Mic on' : 'Mic off') + (vs.spk ? ', speaker on' : ', speaker off') + '"><span class="vi">' + (vs.mic ? VI.mic : VI.micOff) + (vs.spk ? VI.spk : VI.spkOff) + '</span></span>';
       return '<div class="pc' + (i === st.turn && st.phase !== 'over' ? ' turn' : '') + (p.out ? ' out' : '') + (G.talking && G.talking[p.cid] ? ' talk' : '') + '" id="pc' + i + '" style="--c:' + K.COLORS[p.c] + '">' +
         '<div class="nm">' + esc(p.n) + (i === act && st.phase !== 'over' ? ' \u25C0' : '') + '</div><div class="cash" data-i="' + i + '">' + K.fmt(G.cashShown && G.cashShown[i] !== undefined ? G.cashShown[i] : p.cash) + '</div>' +
         '<div class="meta">' + K.TOKENS[p.tk].name + ' \u00b7 ' + props.length + ' props ' + badges + auto + '</div>' +
@@ -789,7 +803,7 @@
       '<p><b>Speed die:</b> numbers add to your move. Rickshaw: move, then ride on to the next unowned property. Bus: pick one die or both. Triples: go anywhere.</p>' +
       '<p><b>Trading:</b> on your turn, use Trade to swap property, cash and jail cards.</p>' +
       '<p><b>End turn:</b> after you move you can always end your turn without buying. The property stays with the bank.</p>' +
-      '<p><b>Voice chat:</b> in online games click Join voice chat and allow the microphone. A player\u2019s card glows green while they talk.</p>' +
+      '<p><b>Voice chat:</b> in online games use the Mic button to talk and the Speaker button to hear others. Each one turns on and off by itself. A player\u2019s card glows green while they talk.</p>' +
       '<p><b>Controls:</b> drag to rotate the board, scroll to zoom, click any square for its card.</p>';
     modal('How to play', body, []);
   }

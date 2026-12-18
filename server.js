@@ -51,9 +51,13 @@ function lobbyView(room) {
 }
 function sendLobby(room) { io.to(room.code).emit('lobby', lobbyView(room)); }
 function sendVoice(room) {
-  const list = new Set();
-  room.seats.forEach(seat => seat.sockets.forEach(id => { const s = io.sockets.sockets.get(id); if (s && s.data.voice) list.add(seat.pid); }));
-  io.to(room.code).emit('voice', [...list]);
+  const m = {};
+  room.seats.forEach(seat => seat.sockets.forEach(id => {
+    const s = io.sockets.sockets.get(id); if (!s || !s.data.voice) return;
+    const v = m[seat.pid] || (m[seat.pid] = { pid: seat.pid, mic: false, spk: false });
+    v.mic = v.mic || !!s.data.mic; v.spk = v.spk || !!s.data.spk;
+  }));
+  io.to(room.code).emit('voice', Object.values(m));
 }
 function sendState(room) {
   if (!room.st) return;
@@ -224,7 +228,7 @@ io.on('connection', (sock) => {
     io.to(room.code).emit('chat', msg);
   });
   sock.on('voice', (d) => {
-    if (!room) return; sock.data.voice = !!(d && d.on); sock.data.pid = pid;
+    if (!room) return; sock.data.voice = !!(d && d.on); sock.data.mic = !!(d && d.mic); sock.data.spk = !!(d && d.spk); sock.data.pid = pid;
     sendVoice(room);
   });
   sock.on('rtc', (d) => {

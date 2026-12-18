@@ -55,8 +55,17 @@ export class Room extends DurableObject {
     return { code: r.code, host: r.host, started: !!r.st, settings: r.settings, seats: r.seats.map(s => ({ pid: s.pid, name: s.name, token: s.token, bot: s.bot, online: this.online(s) })) };
   }
   sendLobby() { this.broadcast('lobby', this.lobbyView()); }
-  voiceList() { const set = new Set(); for (const ws of this.sockets()) { const a = ws.deserializeAttachment() || {}; if (a.joined && a.voice) set.add(a.pid); } return [...set]; }
-  broadcastVoice(skip) { const list = this.voiceList().filter(p => p !== skip); this.broadcast('voice', list); }
+  voiceList() {
+    const m = {};
+    for (const ws of this.sockets()) {
+      const a = ws.deserializeAttachment() || {};
+      if (!a.joined || !a.voice) continue;
+      const v = m[a.pid] || (m[a.pid] = { pid: a.pid, mic: false, spk: false });
+      v.mic = v.mic || !!a.mic; v.spk = v.spk || !!a.spk;
+    }
+    return Object.values(m);
+  }
+  broadcastVoice() { this.broadcast('voice', this.voiceList()); }
   away() { return this.room.seats.map(s => !s.bot && this.sockets(s.pid).length === 0); }
   async sendState() {
     const r = this.room; if (!r.st) return;
@@ -215,7 +224,7 @@ export class Room extends DurableObject {
         await this.save(); this.broadcast('chat', msg); return;
       }
       case 'voice': {
-        att.voice = !!(d && d.on); ws.serializeAttachment(att);
+        att.voice = !!(d && d.on); att.mic = !!(d && d.mic); att.spk = !!(d && d.spk); ws.serializeAttachment(att);
         this.broadcastVoice(); return;
       }
       case 'rtc': {
