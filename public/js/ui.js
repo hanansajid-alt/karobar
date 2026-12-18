@@ -831,6 +831,30 @@
     $('topActions').insertBefore(b, $('sndBtn'));
   })();
 
+  // ================= INSTALL AS AN APP =================
+  var installEvt = null;
+  var standalone = (window.matchMedia && matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches) || navigator.standalone === true;
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  function showInstall(on) { ['installBtn', 'installBtn2'].forEach(function (id) { $(id).classList.toggle('hide', !on); }); }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvt = e; if (!standalone) showInstall(true); });
+  window.addEventListener('appinstalled', function () { installEvt = null; showInstall(false); toast('Karobar is installed. Open it from your home screen or apps.'); });
+  if (!standalone && isIOS) showInstall(true);
+  function doInstall() {
+    if (installEvt) {
+      installEvt.prompt();
+      installEvt.userChoice.then(function (c) { if (c.outcome === 'accepted') showInstall(false); installEvt = null; });
+      return;
+    }
+    var steps = isIOS
+      ? '<ol style="padding-left:20px;line-height:1.7"><li>Open this page in <b>Safari</b>.</li><li>Tap the <b>Share</b> button (the square with an arrow).</li><li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li></ol><p>Karobar then opens full screen from its own icon, like any app.</p>'
+      : '<ol style="padding-left:20px;line-height:1.7"><li>Open this page in <b>Chrome</b> or <b>Edge</b>.</li><li>Open the browser menu (\u22ee).</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li></ol><p>Karobar then opens full screen from its own icon, like any app.</p>';
+    modal('Install Karobar', steps, [{ label: 'OK', fn: closeModal }]);
+  }
+  $('installBtn').onclick = doInstall; $('installBtn2').onclick = doInstall;
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('/sw.js').catch(function (e) { console.warn('service worker', e); }); });
+  }
+
   // ================= BOOT =================
   function boot() {
     renderLocalSeats(); modeUI();
