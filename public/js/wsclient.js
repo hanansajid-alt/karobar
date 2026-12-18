@@ -4,6 +4,16 @@
   function KS() {
     this.h = {}; this.pid = null; this.room = null; this.joinMsg = null; this.ws = null; this.n = 0; this.cbs = {}; this.tries = 0;
     var s = this; setTimeout(function () { s._fire('connect'); }, 0);
+    // keep the connection alive and notice dead ones quickly
+    setInterval(function () {
+      var w = s.ws; if (!w || w.readyState !== 1) return;
+      if (Date.now() - (s.lastMsg || Date.now()) > 70000) { try { w.close(); } catch (x) { } return; }
+      try { w.send('ping'); } catch (x) { }
+    }, 25000);
+    // coming back to the tab or the network: reconnect right away
+    function revive() { if (s.room && !s.closing && (!s.ws || s.ws.readyState > 1)) { s.ws = null; s._connect(null); } }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) revive(); });
+    window.addEventListener('online', revive);
   }
   KS.prototype.on = function (e, f) { (this.h[e] = this.h[e] || []).push(f); };
   KS.prototype._fire = function (e, d) { (this.h[e] || []).forEach(function (f) { try { f(d); } catch (x) { console.error(x); } }); };
@@ -38,8 +48,15 @@
     var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
     var ws = new WebSocket(proto + '//' + location.host + '/ws?room=' + encodeURIComponent(s.room) + '&pid=' + encodeURIComponent(s.pid));
     s.ws = ws;
-    ws.onopen = function () { s.tries = 0; if (first) s._send(first, cb); else if (s.joinMsg) s._send(s.joinMsg); };
+    ws.onopen = function () {
+      s.lastMsg = Date.now();
+      var again = s.tries > 0 || s.dropped; s.tries = 0; s.dropped = false;
+      if (first) s._send(first, cb); else if (s.joinMsg) s._send(s.joinMsg);
+      if (again) s._fire('reconnect');
+    };
     ws.onmessage = function (ev) {
+      s.lastMsg = Date.now();
+      if (ev.data === 'pong') return;
       var m; try { m = JSON.parse(ev.data); } catch (x) { return; }
       if (m.e === 'ack') { var f = s.cbs[m.id]; delete s.cbs[m.id]; if (f) f(m.d || { ok: true }); return; }
       s._fire(m.e, m.d);
@@ -48,8 +65,10 @@
       if (s.ws !== ws) return;
       s.ws = null;
       if (s.closing || !s.room) return;
+      s.dropped = true;
       s._fire('disconnect');
-      var wait = Math.min(8000, 500 * Math.pow(2, s.tries++));
+      var wait = s.tries === 0 ? 250 : Math.min(8000, 500 * Math.pow(2, s.tries));
+      s.tries++;
       setTimeout(function () { if (!s.ws && s.room) s._connect(null); }, wait);
     };
     ws.onerror = function () { };

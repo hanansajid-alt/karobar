@@ -41,11 +41,26 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.room = null;
-    ctx.blockConcurrencyWhile(async () => { this.room = (await ctx.storage.get('room')) || null; });
+    this.alarmAt = 0;
+    // answer keep-alive pings without waking the room up
+    try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); } catch (e) { }
+    ctx.blockConcurrencyWhile(async () => { try { this.room = (await ctx.storage.get('room')) || null; } catch (e) { console.error('load failed', e && e.message); this.room = null; } });
   }
 
   // ---------- helpers ----------
-  async save() { this.room.lastActivity = Date.now(); await this.ctx.storage.put('room', this.room); }
+  // Saving can fail (for example when the free plan's daily write limit is used up). The game must keep going anyway.
+  async save() {
+    if (!this.room) return;
+    this.room.lastActivity = Date.now();
+    try { await this.ctx.storage.put('room', this.room); this.saveErr = 0; }
+    catch (e) { if (!this.saveErr) console.error('save failed:', e && e.message); this.saveErr = Date.now(); }
+  }
+  async setAlarmAt(when) {
+    if (this.alarmAt && Math.abs(this.alarmAt - when) < 1000) return; // already set: don't spend a write
+    this.alarmAt = when;
+    try { await this.ctx.storage.setAlarm(when); } catch (e) { console.error('alarm failed:', e && e.message); this.alarmAt = 0; }
+  }
+  humansOnline() { return this.room.seats.some(s => !s.bot && this.sockets(s.pid).length > 0); }
   sockets(pid) { return pid ? this.ctx.getWebSockets(pid) : this.ctx.getWebSockets(); }
   online(seat) { return seat.bot || this.sockets(seat.pid).length > 0; }
   send(ws, e, d) { try { ws.send(JSON.stringify({ e, d })); } catch (x) { } }
@@ -82,32 +97,37 @@ export class Room extends DurableObject {
 
   // ---------- automatic play via alarms ----------
   isAway(seat) { return !seat.bot && this.sockets(seat.pid).length === 0 && Date.now() - (seat.lastSeen || 0) > AWAY_MS; }
-  async schedule(delay) {
-    const r = this.room; if (!r) return;
-    let when = Date.now() + IDLE_ROOM_MS;
-    if (r.st && r.st.phase !== 'over') {
-      const a = E.actor(r.st);
-      if (a >= 0) {
-        const seat = r.seats[a];
-        if (r.st.pl[a].bot || this.isAway(seat)) when = Date.now() + (delay || 650);
-        else if (this.sockets(seat.pid).length === 0) when = Math.min(when, (seat.lastSeen || Date.now()) + AWAY_MS + 1000);
-      }
+  // Decide when the server should next act on its own: a bot's move, or standing in for a player who left.
+  // Nothing happens while nobody is connected, so empty rooms cost nothing.
+  autoDue() {
+    const r = this.room, st = r && r.st;
+    if (!st || st.phase === 'over' || !this.humansOnline()) return null;
+    const a = E.actor(st); if (a < 0) return null;
+    const seat = r.seats[a];
+    if (st.pl[a].bot || this.isAway(seat)) {
+      const humans = r.seats.filter(s => !s.bot && this.sockets(s.pid).length > 0);
+      const allIdle = humans.every(s => (s.idle || 0) >= st.eid);
+      return allIdle ? Math.max(Date.now() + 50, (r.stateAt || 0) + 650) : (r.stateAt || Date.now()) + 15000;
     }
-    await this.ctx.storage.setAlarm(when);
+    if (this.sockets(seat.pid).length === 0) return (seat.lastSeen || Date.now()) + AWAY_MS + 1000;
+    return null;
+  }
+  async schedule() {
+    if (!this.room) return;
+    const due = this.autoDue();
+    await this.setAlarmAt(due || Date.now() + IDLE_ROOM_MS);
   }
   async alarm() {
+    this.alarmAt = 0;
     const r = this.room; if (!r) return;
-    if (Date.now() - (r.lastActivity || 0) > IDLE_ROOM_MS && this.sockets().length === 0) { await this.ctx.storage.deleteAll(); this.room = null; return; }
-    const st = r.st;
-    if (!st || st.phase === 'over') return this.schedule();
+    if (Date.now() - (r.lastActivity || 0) > IDLE_ROOM_MS && this.sockets().length === 0) { try { await this.ctx.storage.deleteAll(); } catch (e) { } this.room = null; return; }
+    const due = this.autoDue();
+    if (due && due <= Date.now() + 100) return this.autoAct();
+    return this.schedule();
+  }
+  async autoAct() {
+    const st = this.room.st;
     const who = E.actor(st); if (who < 0) return;
-    const seat = r.seats[who];
-    if (!(st.pl[who].bot || this.isAway(seat))) return this.schedule();
-    // wait until everyone watching has finished the animations (or 15 s)
-    const waited = Date.now() - (r.stateAt || 0);
-    const humans = r.seats.filter(s => !s.bot && this.sockets(s.pid).length > 0);
-    const allIdle = humans.every(s => (s.idle || 0) >= st.eid);
-    if (!allIdle && waited < 15000) return this.ctx.storage.setAlarm(Date.now() + 300);
     let res = { ok: false };
     const act = AI.act(st, true);
     if (act) res = E.apply(st, who, act);
@@ -128,7 +148,15 @@ export class Room extends DurableObject {
   }
 
   async webSocketMessage(ws, raw) {
+    if (raw === 'ping') { try { ws.send('pong'); } catch (x) { } return; }
     let m; try { m = JSON.parse(raw); } catch (x) { return; }
+    try { await this.handle(ws, m); }
+    catch (e) {
+      console.error('message failed:', m && m.e, e && e.stack || e);
+      if (m && m.id) try { ws.send(JSON.stringify({ e: 'ack', id: m.id, d: { ok: false, err: 'The server had a problem. Please try again.' } })); } catch (x) { }
+    }
+  }
+  async handle(ws, m) {
     const att = ws.deserializeAttachment() || {};
     // flood guard
     const now = Date.now(); if (now - att.t > 1000) { att.t = now; att.n = 0; } att.n++;
@@ -216,7 +244,13 @@ export class Room extends DurableObject {
         if (!res.ok) return fail(res.err);
         ok(); await this.sendState(); return;
       }
-      case 'idle': if (seat) { seat.idle = Math.max(seat.idle || 0, +d || 0); seat.lastSeen = now; } return;
+      case 'idle': {
+        if (!seat) return;
+        seat.idle = Math.max(seat.idle || 0, +d || 0); seat.lastSeen = now;
+        const due = this.autoDue();
+        if (due && due <= Date.now() + 100) await this.autoAct(); else if (due) await this.setAlarmAt(due);
+        return;
+      }
       case 'chat': {
         if (!seat) return; const text = clean(d, 160); if (!text) return;
         const msg = { name: seat.name, color: r.seats.indexOf(seat), text, at: now };
@@ -243,8 +277,8 @@ export class Room extends DurableObject {
     }
   }
 
-  async webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch (x) { } const a = ws.deserializeAttachment() || {}; if (a.joined) await this.left(a.pid, ws); }
-  async webSocketError(ws) { const a = ws.deserializeAttachment() || {}; if (a.joined) await this.left(a.pid, ws); }
+  async webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch (x) { } try { const a = ws.deserializeAttachment() || {}; if (a.joined) await this.left(a.pid, ws); } catch (e) { console.error('close failed', e && e.message); } }
+  async webSocketError(ws) { try { const a = ws.deserializeAttachment() || {}; if (a.joined) await this.left(a.pid, ws); } catch (e) { console.error('error handler failed', e && e.message); } }
   async left(pid, closing) {
     const r = this.room; if (!r) return;
     const seat = r.seats.find(s => s.pid === pid); if (seat) seat.lastSeen = Date.now();

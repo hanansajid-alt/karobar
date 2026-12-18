@@ -122,7 +122,17 @@
         if (back) joinRoom(back, true);
       });
     });
-    sock.on('disconnect', function () { $('srvNote').textContent = 'Reconnecting to the game server\u2026'; if (G.st && G.mode === 'online') toast('Connection lost. Reconnecting\u2026'); });
+    // only mention a drop if it lasts more than a few seconds
+    sock.on('disconnect', function () {
+      $('srvNote').textContent = 'Reconnecting to the game server\u2026';
+      clearTimeout(G.dropT);
+      G.dropT = setTimeout(function () { G.dropShown = true; if (G.st && G.mode === 'online') toast('Connection lost. Reconnecting\u2026'); }, 4000);
+    });
+    sock.on('reconnect', function () {
+      clearTimeout(G.dropT); $('srvNote').textContent = 'Connected to the game server.';
+      if (G.dropShown && G.st && G.mode === 'online') toast('Reconnected');
+      G.dropShown = false;
+    });
     sock.on('connect_error', function () { $('srvNote').textContent = 'Can\u2019t reach the game server. Retrying\u2026'; });
     sock.on('lobby', function (room) { G.room = room; G.roomCode = room.code; renderRoom(); });
     sock.on('state', function (d) {
