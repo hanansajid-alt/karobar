@@ -216,7 +216,10 @@
     var b = document.createElement('b'); b.textContent = m.name + ': ';
     d.appendChild(b); d.appendChild(document.createTextNode(m.text));
     $('logList').prepend(d);
-    if (G.st && Date.now() - (m.at || 0) < 5000) Snd.card();
+    if (G.st && Date.now() - (m.at || 0) < 5000) {
+      Snd.card();
+      if (window.innerWidth <= 900 && !$('log').classList.contains('open')) { $('chatDot').classList.remove('hide'); toast(m.name + ': ' + m.text); }
+    }
   }
   // ----- voice chat -----
   G.talking = {};
@@ -269,6 +272,7 @@
     $('logList').innerHTML = '';
     $('codePill').textContent = G.mode === 'online' && G.roomCode ? 'Room ' + G.roomCode : '';
     $('chatForm').classList.toggle('hide', G.mode !== 'online');
+    var dot = $('chatDot'); $('chatBtn').textContent = G.mode === 'online' ? 'Chat' : 'Log'; $('chatBtn').appendChild(dot);
     renderVoice();
     G.cashShown = st.pl.map(function (p) { return p.cash; });
     Scene.setActive(st.turn, K.COLORS[st.pl[st.turn].c]);
@@ -793,11 +797,32 @@
   $('camBtn').onclick = function () { Scene.overview(); };
   $('sndBtn').onclick = function () { Snd.toggle(); renderTop(); };
   $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'A bot will take over your seat after a short while. You can rejoin with the room code.' : 'You will go back to the lobby.', leave); };
-  $('logMin').onclick = function () { $('log').classList.toggle('min'); this.textContent = $('log').classList.contains('min') ? 'Show' : 'Hide'; };
+  // ----- small-screen menu and chat sheet -----
+  function closeMenu() { $('topActions').classList.remove('open'); $('menuBtn').setAttribute('aria-expanded', 'false'); }
+  $('menuBtn').onclick = function (e) {
+    e.stopPropagation();
+    var open = !$('topActions').classList.contains('open');
+    $('topActions').classList.toggle('open', open); this.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+  $('topActions').addEventListener('click', function (e) { if (e.target.tagName === 'BUTTON') closeMenu(); });
+  document.addEventListener('pointerdown', function (e) { if (!$('top').contains(e.target)) closeMenu(); });
+  function setChat(open) {
+    $('log').classList.toggle('open', open); $('chatBtn').setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) { $('chatDot').classList.add('hide'); }
+  }
+  $('chatBtn').onclick = function () { setChat(!$('log').classList.contains('open')); };
+  $('log').querySelector('h3').addEventListener('click', function (e) { if (window.innerWidth <= 900 && e.target.id !== 'logMin') setChat(false); });
+  // keep floating messages above the action bar
+  var barRO = new ResizeObserver(function () { document.documentElement.style.setProperty('--barH', $('bar').offsetHeight + 'px'); });
+  barRO.observe($('bar'));
+  function logBtnLabel() { $('logMin').textContent = window.innerWidth <= 900 ? 'Close' : ($('log').classList.contains('min') ? 'Show' : 'Hide'); }
+  window.addEventListener('resize', logBtnLabel); logBtnLabel();
+  $('logMin').onclick = function () {
+    if (window.innerWidth <= 900) { setChat(false); return; } $('log').classList.toggle('min'); this.textContent = $('log').classList.contains('min') ? 'Show' : 'Hide'; };
   (function () {
     var b = document.createElement('button'); b.className = 'tb'; b.id = 'speedBtn';
     b.onclick = function () { prefs.fast = !prefs.fast; try { localStorage.setItem('kb-fast', prefs.fast ? '1' : '0'); } catch (e) { } renderTop(); };
-    $('top').insertBefore(b, $('sndBtn'));
+    $('topActions').insertBefore(b, $('sndBtn'));
   })();
 
   // ================= BOOT =================

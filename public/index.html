@@ -2,7 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b4d34">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
 <title>Karobar — Pakistan Edition</title>
 <meta name="claude:search" content="Karobar is a 3D property-trading board game with a Pakistan theme, playable on one computer, against computer bots, or online with friends using a room code. Players roll physics dice, buy streets from Lahore to Hunza, build houses and hotels, trade, auction and bankrupt rivals. It looks like a tilted 3D board in a little city that turns from day to night, similar to classic real-estate board games.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -76,7 +79,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
           <div class="lbl">Start a new game and invite friends</div>
           <button class="big" id="createBtn" style="width:100%">Create a room</button>
           <div class="lbl">Or join a friend's room</div>
-          <div class="row"><input id="oCode" placeholder="Room code, e.g. K7RTX" maxlength="5" style="flex:1;text-transform:uppercase;letter-spacing:3px;font-weight:800" autocomplete="off"><button class="big" id="joinBtn">Join</button></div>
+          <div class="row"><input id="oCode" placeholder="Room code" maxlength="5" style="flex:1;text-transform:uppercase;letter-spacing:3px;font-weight:800" autocomplete="off"><button class="big" id="joinBtn">Join</button></div>
           <p class="note" id="srvNote">Connecting to the game server…</p>
         </div>
         <div id="onRoom" class="hide">
@@ -176,12 +179,6 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #acts{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
 #acts:empty{display:none}
 #diceShow{position:absolute;left:50%;top:70px;transform:translateX(-50%);font-family:"Baloo 2";font-weight:800;font-size:22px;background:#fff;color:var(--ink);border-radius:12px;padding:4px 14px;box-shadow:0 8px 20px rgba(0,0,0,.25)}
-@media(max-width:900px){
-  #players{top:auto;bottom:150px;left:8px;right:8px;width:auto;display:flex;overflow-x:auto;max-height:none}
-  .pc{min-width:150px}
-  #log{display:none}
-  #top{top:6px}
-}
 /* modals */
 .modal{position:fixed;inset:0;background:rgba(3,20,14,.55);display:grid;place-items:center;padding:14px;z-index:20}
 .mbox{background:var(--paper);color:var(--ink);border-radius:18px;width:min(460px,100%);max-height:calc(100% - 20px);overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.5)}
@@ -212,6 +209,111 @@ table.rent tr.cur td{color:#d7312d}
 .tcol label input[type=checkbox]{min-height:0;width:18px;height:18px;flex:none}
 .tcol input[type=number]{width:100%;border:1px solid #d6ccb2}
 @media(max-width:560px){.tcols{grid-template-columns:minmax(0,1fr)}}
+/* ---------- responsive layout ---------- */
+html,body{height:100dvh}
+#hud{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#topActions{display:contents}
+#menuBtn,#chatBtn{display:none}
+#chatBtn{position:relative}
+#chatDot{position:absolute;top:5px;right:5px;width:9px;height:9px;border-radius:50%;background:#ff5a5f;display:block}
+#chatDot.hide{display:none}
+.mbox{max-height:calc(100dvh - 24px)}
+/* laptops and tablets in landscape: tidy top bar with a menu */
+@media(max-width:1180px){
+  #top{left:10px;right:10px;transform:none;justify-content:flex-start;padding:6px 8px 6px 12px}
+  #top .pill{display:none}
+  #top #roundPill{display:inline}
+  #menuBtn{display:inline-flex;align-items:center;margin-left:auto}
+  #topActions{display:none;position:absolute;right:0;top:calc(100% + 8px);flex-direction:column;align-items:stretch;gap:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;min-width:210px;box-shadow:0 18px 40px rgba(0,0,0,.4);z-index:12;backdrop-filter:blur(8px)}
+  #topActions.open{display:flex}
+  #topActions .tb{min-height:44px;text-align:left;font-size:15px}
+  #topActions .tb.hide{display:none}
+  #players{top:66px;width:210px}
+  #log{width:250px;top:66px}
+}
+/* tablets in portrait and small laptops: log becomes a slide-up chat sheet */
+@media(max-width:900px){
+  #chatBtn{display:inline-flex;align-items:center}
+  #log{display:flex!important;position:fixed;left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:min(60dvh,460px);z-index:13;transform:translateY(calc(100% + 30px));transition:transform .25s ease;box-shadow:0 -10px 40px rgba(0,0,0,.45)}
+  #log.open{transform:none}
+  #log.min #logList{display:block}
+  #logMin{display:inline-flex;align-items:center}
+  #log h3::after{content:'';flex:1}
+  #players{top:64px;left:8px;right:8px;bottom:auto;width:auto;display:flex;gap:6px;overflow-x:auto;overflow-y:hidden;max-height:none;padding-bottom:4px;scroll-snap-type:x proximity}
+  .pc{min-width:150px;flex:0 0 auto;scroll-snap-align:start;padding:6px 9px}
+  .pc.turn{transform:translateY(2px)}
+  .pc .chips{display:none}
+  #diceShow{top:auto;bottom:calc(var(--barH,120px) + 14px)}
+  #landCard{top:128px}
+  #banner{top:30%}
+}
+/* phones */
+@media(max-width:600px){
+  #top{top:6px;left:6px;right:6px;gap:6px;padding:4px 6px 4px 10px;border-radius:12px}
+  #top b{font-size:17px}
+  #top .tb{min-height:36px;padding:0 9px;font-size:13px}
+  #players{top:54px;left:6px;right:6px}
+  .pc{min-width:128px;border-radius:11px;border-left-width:5px}
+  .pc .nm{font-size:13px}
+  .pc .cash{font-size:15px}
+  .pc .meta{font-size:11px;gap:4px}
+  .pc .meta .badge{font-size:10px;padding:0 4px}
+  #bar{bottom:calc(6px + env(safe-area-inset-bottom));width:calc(100% - 12px);border-radius:14px;padding:9px 10px}
+  #msg{font-size:14px;margin-bottom:6px;line-height:1.3}
+  #acts{gap:6px}
+  #acts button{min-height:42px;padding:0 12px;font-size:14px;flex:1 1 auto}
+  #acts button.big{min-height:46px;font-size:16px;flex-basis:100%}
+  #landCard{top:116px}
+  #landCard .lc{width:220px}
+  #landCard .ln{font-size:19px}
+  #deedFly .d{width:190px}
+  .cardbig{padding:20px 16px}.cardbig h2{font-size:28px}.cardbig p{font-size:17px}
+  .mhead{padding:12px 14px}.mhead h2{font-size:22px}.mbody{padding:12px 14px}.mfoot{padding:0 14px 14px}
+  .mfoot button{flex:1}
+  .mrow{grid-template-columns:10px minmax(0,1fr)}
+  .mrow .bt{grid-column:1/-1;justify-content:flex-start}
+  .toast{top:auto;bottom:calc(var(--barH,120px) + 16px);font-size:14px}
+}
+/* phones held sideways: everything slimmer so the board stays visible */
+@media(max-height:500px) and (orientation:landscape){
+  #top{top:4px;padding:3px 6px 3px 10px}
+  #top .tb{min-height:32px}
+  #players{bottom:auto;left:6px;right:auto;width:min(30vw,190px);flex-direction:column;overflow-y:auto;overflow-x:hidden;max-height:calc(100dvh - 56px);top:48px;gap:4px}
+  .pc{min-width:0;padding:3px 8px;border-radius:10px;border-left-width:5px}
+  .pc .meta,.pc .chips{display:none}
+  .pc .nm{font-size:13px}.pc .cash{font-size:14px}
+  .pc.turn{transform:translateX(4px)}
+  #banner span{font-size:30px}
+  #bar{left:auto;right:6px;transform:none;width:min(52vw,440px);bottom:6px;padding:7px 8px}
+  #msg{font-size:13px;margin-bottom:4px}
+  #acts button{min-height:36px;font-size:13px}
+  #acts button.big{min-height:38px;flex-basis:auto}
+  #landCard{top:52px;left:auto;right:10px;transform:none}
+  #landCard .lc{width:200px}
+  #landCard .h{font-size:18px;padding:8px}
+  #diceShow{top:52px;bottom:auto}
+}
+/* lobby on small screens */
+@media(max-width:600px){
+  #lobby{padding:10px 8px calc(10px + env(safe-area-inset-bottom));place-items:start center}
+  .brand{padding:4px 2px}
+  .brand h1{font-size:44px}
+  .brand p{font-size:15px;margin-top:4px}
+  .truck{margin:8px 0}
+  .card{padding:14px;border-radius:16px}
+  .tabs button{font-size:14px}
+  .seat{grid-template-columns:24px minmax(0,1fr) 32px;grid-template-areas:"d n x" "d t b";row-gap:6px}
+  .seat .dot{grid-area:d;width:22px;height:22px}
+  .seat input[data-f=nm]{grid-area:n}
+  .seat select[data-f=tk]{grid-area:t}
+  .seat select[data-f=bot]{grid-area:b;grid-column:2}
+  .seat .x{grid-area:x}
+  #seats .seat{grid-template-columns:24px minmax(0,1fr) minmax(0,1fr) 32px;grid-template-areas:"d n n x" "d t b b"}
+  .code{font-size:34px;letter-spacing:5px;padding:2px 12px}
+  .big{min-height:48px;font-size:17px;padding:0 20px}
+  #startBtn{width:100%}
+}
+@media(max-height:500px) and (orientation:landscape){#lobby{place-items:start center}.lob{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}.brand h1{font-size:40px}}
 .bidbig{font-family:"Baloo 2";font-size:40px;font-weight:800;color:var(--g)}
 .toast{position:fixed;left:50%;top:120px;transform:translateX(-50%);background:#fff;color:var(--ink);font-weight:800;border-radius:12px;padding:10px 16px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.3);animation:fl2 2.6s forwards;max-width:90%}
 @keyframes fl2{0%{opacity:0;transform:translate(-50%,-8px)}10%{opacity:1;transform:translate(-50%,0)}85%{opacity:1}100%{opacity:0}}
@@ -224,12 +326,16 @@ table.rent tr.cur td{color:#d7312d}
     <span class="pill" id="roundPill">Round 1</span>
     <span class="pill" id="potPill"></span>
     <span class="pill" id="codePill"></span>
-    <button class="tb hide" id="voiceBtn">Join voice chat</button>
     <button class="tb hide" id="muteBtn">Mute mic</button>
-    <button class="tb" id="camBtn" title="Reset camera">View</button>
-    <button class="tb" id="sndBtn">Sound on</button>
-    <button class="tb" id="rulesBtn">Rules</button>
-    <button class="tb" id="quitBtn">Leave</button>
+    <button class="tb" id="chatBtn" aria-expanded="false">Chat<i id="chatDot" class="hide"></i></button>
+    <button class="tb" id="menuBtn" aria-expanded="false" aria-controls="topActions">Menu</button>
+    <div id="topActions">
+      <button class="tb hide" id="voiceBtn">Join voice chat</button>
+      <button class="tb" id="camBtn" title="Reset camera">View</button>
+      <button class="tb" id="sndBtn">Sound on</button>
+      <button class="tb" id="rulesBtn">Rules</button>
+      <button class="tb" id="quitBtn">Leave</button>
+    </div>
   </div>
   <div id="players"></div>
   <div id="log"><h3>Game log &amp; chat <button class="alt" id="logMin">Hide</button></h3><div id="logList"></div><form id="chatForm" class="hide"><input id="chatIn" placeholder="Say something…" maxlength="160" autocomplete="off"><button>Send</button></form></div>

@@ -262,19 +262,33 @@
 
     // interaction
     R.ray = new THREE.Raycaster(); R.mouse = new THREE.Vector2();
-    var el = renderer.domElement, drag = null;
-    el.addEventListener('pointerdown', function (e) { drag = { x: e.clientX, y: e.clientY, az: R.orbit.az, el: R.orbit.el, moved: false }; el.setPointerCapture(e.pointerId); });
+    var el = renderer.domElement, drag = null, pts = {}, pinch = null;
+    function pinchDist() { var a = Object.values(pts); return Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y); }
+    el.addEventListener('pointerdown', function (e) {
+      pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (Object.keys(pts).length === 2) { pinch = { d: pinchDist(), dist: R.orbit.dist }; drag = null; return; }
+      drag = { x: e.clientX, y: e.clientY, az: R.orbit.az, el: R.orbit.el, moved: false }; el.setPointerCapture(e.pointerId);
+    });
+    function lift(e) { delete pts[e.pointerId]; if (Object.keys(pts).length < 2) pinch = null; }
+    el.addEventListener('pointercancel', function (e) { lift(e); drag = null; });
     el.addEventListener('pointermove', function (e) {
+      if (pts[e.pointerId]) pts[e.pointerId] = { x: e.clientX, y: e.clientY };
+      if (pinch && Object.keys(pts).length === 2) {
+        var d = pinchDist(); if (d > 10) { R.orbit.dist = Math.max(14, Math.min(70, pinch.dist * pinch.d / d)); R.orbit.goal = null; dirty(); }
+        return;
+      }
       if (!drag) { hover(e); return; }
       var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
       if (drag.moved) { R.orbit.az = drag.az - dx * 0.006; R.orbit.el = Math.max(0.35, Math.min(1.45, drag.el + dy * 0.004)); R.orbit.goal = null; dirty(); }
     });
     el.addEventListener('pointerup', function (e) {
+      var wasPinch = !!pinch; lift(e);
+      if (wasPinch) { drag = null; return; }
       if (drag && !drag.moved) { var sq = pick(e); if (sq >= 0 && R.onPick) R.onPick(sq); }
       drag = null;
     });
-    el.addEventListener('wheel', function (e) { e.preventDefault(); R.orbit.dist = Math.max(16, Math.min(60, R.orbit.dist * (1 + e.deltaY * 0.001))); R.orbit.goal = null; dirty(); }, { passive: false });
+    el.addEventListener('wheel', function (e) { e.preventDefault(); R.orbit.dist = Math.max(14, Math.min(70, R.orbit.dist * (1 + e.deltaY * 0.001))); R.orbit.goal = null; dirty(); }, { passive: false });
     R.ro = new ResizeObserver(resize); R.ro.observe(container);
     resize();
     R.time = 0; R.dayT = 0; R.dayGoal = 0; R.anims = []; R.last = performance.now();
@@ -542,7 +556,7 @@
           t.mesh.position.y = TOP + Math.sin(Math.PI * k) * h;
           t.mesh.rotation.y = ry0 + (ry1 - ry0) * Math.min(1, k * 2);
         }).then(function () { if (sq !== null && R.onStep) R.onStep(sq, i); hop(); });
-        if (sq !== null) R.orbit.goal = { tx: end.x * 0.85, tz: end.z * 0.85 + 1.5, dist: 20, k: 0.08 };
+        if (sq !== null) R.orbit.goal = { tx: end.x * 0.85, tz: end.z * 0.85 + 1.5, dist: 20 * (R.fit || 1), k: 0.08 };
       }
       hop();
     });
@@ -730,7 +744,7 @@
     var sim = simulate(n, (Math.random() * 1e6) | 0 + 1);
     R.dice.forEach(function (d, i) { d.visible = i < n; });
     for (var i = 0; i < n; i++) paintDie(R.dice[i], sim.tops[i], values[i], i === 2);
-    R.orbit.goal = { tx: 0, tz: 1.2, dist: 15, k: 0.12 };
+    R.orbit.goal = { tx: 0, tz: 1.2, dist: 15 * (R.fit || 1), k: 0.12 };
     var frames = sim.frames, dur = frames.length * (1000 / 60) * (fast ? 0.6 : 1);
     if (R.onDiceSound) R.onDiceSound();
     return anim(dur, function (k) {
@@ -752,9 +766,9 @@
   }
   function focusSquare(sq) {
     var c = sqCenter(sq);
-    R.orbit.goal = { tx: c.x * 0.9, tz: c.z * 0.9 + 1.5, dist: 14, k: 0.09 }; dirty();
+    R.orbit.goal = { tx: c.x * 0.9, tz: c.z * 0.9 + 1.5, dist: 14 * (R.fit || 1), k: 0.09 }; dirty();
   }
-  function overview() { R.orbit.goal = { tx: 0, tz: 1.5, dist: 36 }; dirty(); }
+  function overview() { R.orbit.goal = { tx: 0, tz: 1.5, dist: 36 * (R.fit || 1) }; dirty(); }
   function setDay(round) {
     // cycle: day -> golden -> night -> dawn every 8 rounds
     R.dayGoal = ((round - 1) % 8) / 8;
@@ -846,7 +860,12 @@
     R.renderer.domElement.style.width = '100%'; R.renderer.domElement.style.height = '100%';
     R.cam.aspect = w / h;
     // fit board on narrow screens
-    R.cam.fov = w / h < 1 ? 55 : 40;
+    var asp = w / h;
+    R.cam.fov = asp < 1 ? 55 : 40;
+    // farther back on tall/narrow screens so the whole board fits
+    R.fit = asp < 0.6 ? 1.55 : asp < 0.8 ? 1.35 : asp < 1 ? 1.2 : asp < 1.3 ? 1.08 : 1;
+    if (!R.orbit.goal && R.lastFit && R.lastFit !== R.fit) R.orbit.dist *= R.fit / R.lastFit;
+    R.lastFit = R.fit;
     R.cam.updateProjectionMatrix();
     dirty();
   }
@@ -905,7 +924,7 @@
       bits.forEach(function (b) { var u = b.userData; b.position.y = Math.max(TOP + 0.02, b.position.y - u.v * dt); b.position.x += Math.sin(k * 20 + u.ph) * dt; b.rotation.x += u.s * dt; b.rotation.y += u.s * dt * 0.7; });
     }).then(function () { setTimeout(function () { bits.forEach(function (b) { R.scene.remove(b); }); dirty(); }, 4000); });
   }
-  function setSpin(on) { R.spin = !!on; if (on) { R.orbit.goal = { tx: 0, tz: 1.5, dist: 40 }; R.orbit.el = 0.75; } dirty(); }
+  function setSpin(on) { R.spin = !!on; if (on) { R.orbit.goal = { tx: 0, tz: 1.5, dist: 40 * (R.fit || 1) }; R.orbit.el = 0.75; } dirty(); }
   function clearBoard() {
     for (var k in R.ownMarks) R.scene.remove(R.ownMarks[k]); R.ownMarks = {};
     for (var b in R.bld) R.bld[b].meshes.forEach(function (m) { R.scene.remove(m); }); R.bld = {};
