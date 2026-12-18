@@ -18,7 +18,15 @@ npm install
 npm start          # http://localhost:3000
 ```
 
-## Deploy free on Hugging Face Spaces (no card needed)
+## Deploy free on Cloudflare (recommended, no card, never sleeps)
+
+1. Sign up at https://dash.cloudflare.com (Continue with GitHub works).
+2. Go to **Workers & Pages → Create → Import a repository**, pick this repo and click **Deploy**. Cloudflare reads `wrangler.jsonc`.
+3. Your game is at `https://karobar.<your-subdomain>.workers.dev`. Each push to `main` redeploys it.
+
+On Cloudflare, `src/worker.js` runs each room as a Durable Object (one small, always-consistent server per game), using the same rules engine.
+
+## Deploy on Hugging Face Spaces (needs their paid plan for Docker)
 
 1. Create a Space at https://huggingface.co/new-space with the **Docker** SDK and the **Blank** template, on free CPU hardware.
 2. Add the two files from the `hf-space/` folder (`Dockerfile` and `README.md`) to the Space. The Space then pulls this repository and runs the server on port 7860.

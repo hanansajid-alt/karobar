@@ -108,12 +108,12 @@
 
   // ----- online (game server) -----
   function connect() {
-    if (window.NO_SERVER || typeof window.io !== 'function') {
+    if (!/^https?:$/.test(location.protocol)) {
       $('srvNote').textContent = 'Online play needs the Karobar server. Open the game from its web address to play with friends.';
       $('createBtn').disabled = $('joinBtn').disabled = true;
       return;
     }
-    var sock = window.io({ transports: ['websocket', 'polling'] });
+    var sock = typeof window.io === 'function' ? window.io({ transports: ['websocket', 'polling'] }) : new window.KarobarSocket();
     G.sock = sock;
     sock.on('connect', function () {
       sock.emit('hello', { pid: myCid }, function () {
@@ -743,7 +743,7 @@
     renderLocalSeats(); modeUI();
     var hashCode = (location.hash || '').replace('#', '').toUpperCase();
     if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('oCode').value = hashCode; try { if (!sessionStorage.getItem('kb-room')) lobErr('You were invited to room ' + hashCode + '. Type your name and press Join.'); } catch (e) { } }
-    showTab(window.NO_SERVER || typeof window.io !== 'function' ? 'local' : 'online');
+    showTab(/^https?:$/.test(location.protocol) ? 'online' : 'local');
     connect();
     var stage = $('stage');
     var go = function () {
