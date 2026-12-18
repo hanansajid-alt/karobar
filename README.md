@@ -9,7 +9,7 @@ An online 3D property-trading board game for 2–6 players, with a Pakistan them
 
 ## Play
 
-Open the game's web address and choose **Play online**. Type your name and click **Create a room**, then send the invite link to your friends. When everyone has joined, start the game.
+Open **https://karobar.hanansajid038.workers.dev** and choose **Play online**. Type your name and click **Create a room**, then send the invite link to your friends. When everyone has joined, start the game.
 
 ## Run it yourself
 
