@@ -137,6 +137,8 @@
       ingest(d.st);
     });
     sock.on('chat', function (m) { chatLine(m); });
+    sock.on('voice', function (list) { G.voice = Array.isArray(list) ? list : []; renderVoice(); if (G.st) renderPlayers(); });
+    K.Voice.attach(sock, myCid);
     sock.on('chatlog', function (list) { (list || []).forEach(chatLine); });
     sock.on('kicked', function () { G.room = null; G.roomCode = null; try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
   }
@@ -216,6 +218,36 @@
     $('logList').prepend(d);
     if (G.st && Date.now() - (m.at || 0) < 5000) Snd.card();
   }
+  // ----- voice chat -----
+  G.talking = {};
+  K.Voice.onSpeaking = function (pid, on) {
+    G.talking[pid] = on;
+    if (!G.st) return;
+    G.st.pl.forEach(function (p, i) { if (p.cid === pid) { var el = $('pc' + i); if (el) el.classList.toggle('talk', on); } });
+  };
+  K.Voice.onChange = renderVoice;
+  function renderVoice() {
+    var V = K.Voice, on = V.on;
+    $('voiceBtn').classList.toggle('hide', G.mode !== 'online');
+    $('voiceBtn').textContent = on ? 'Leave voice' : 'Join voice chat';
+    $('voiceBtn').classList.toggle('live', on);
+    $('muteBtn').classList.toggle('hide', !on);
+    $('muteBtn').textContent = V.muted ? 'Unmute mic' : 'Mute mic';
+    var others = (G.voice || []).filter(function (p) { return p !== myCid; }).length;
+    $('voiceBtn').title = others ? others + ' other player' + (others > 1 ? 's' : '') + ' in voice' : 'Nobody else in voice yet';
+  }
+  $('voiceBtn').onclick = function () {
+    var V = K.Voice;
+    if (V.on) { V.leave(); toast('You left voice chat'); return; }
+    V.join().then(function () {
+      var n = (G.voice || []).filter(function (p) { return p !== myCid; }).length;
+      toast(n ? 'Voice chat on \u2014 you can talk now' : 'Voice chat on. Others hear you when they join too.');
+    }, function (err) {
+      toast(err && err.name === 'NotAllowedError' ? 'Microphone blocked. Allow the mic for this site in your browser, then try again.' : 'Couldn\u2019t start the microphone: ' + (err && err.message || err));
+    });
+  };
+  $('muteBtn').onclick = function () { K.Voice.toggleMute(); };
+
   $('chatForm').addEventListener('submit', function (e) {
     e.preventDefault(); var t = $('chatIn').value.trim(); if (!t || !G.sock) return;
     G.sock.emit('chat', t); $('chatIn').value = '';
@@ -237,6 +269,7 @@
     $('logList').innerHTML = '';
     $('codePill').textContent = G.mode === 'online' && G.roomCode ? 'Room ' + G.roomCode : '';
     $('chatForm').classList.toggle('hide', G.mode !== 'online');
+    renderVoice();
     G.cashShown = st.pl.map(function (p) { return p.cash; });
     Scene.setActive(st.turn, K.COLORS[st.pl[st.turn].c]);
     ingest(st);
@@ -285,7 +318,7 @@
     G.view = clone(G.st.own);
     Scene.syncBoard({ own: G.view, pl: G.st.pl });
     Scene.layoutTokens(G.st);
-    Scene.overview();
+    if ((G.st.phase === 'buy' || G.st.phase === 'auction') && G.st.pend) Scene.focusSquare(G.st.pend.sq); else Scene.overview();
     if (G.st.phase !== 'over') Scene.setActive(G.st.turn, K.COLORS[G.st.pl[G.st.turn].c]); else Scene.setActive(-1);
     renderAll();
     if (G.mode === 'online' && G.sock) G.sock.emit('idle', G.st.eid);
@@ -303,9 +336,14 @@
         showDice(e.d);
         break;
       case 'move':
+        $('diceShow').classList.add('hide');
         if (e.j) Scene.setJumpTarget(e.p, e.to, e.to === K.JAIL);
         await Scene.moveToken(e.p, e.f, e.s, e.j, fast() || Math.abs(e.s) > 12);
+        var nx = G.queue[0];
+        if (!(nx && nx.k === 'move' && nx.p === e.p) && !(nx && nx.k === 'jail')) await landing(e.p, e.to, false);
         break;
+      case 'jail':
+        Snd.jail(); await landing(e.p, K.JAIL, true); break;
       case 'buy':
         G.view[e.sq] = { o: e.p, h: 0, m: 0 }; Scene.syncBoard({ own: G.view, pl: st.pl }); Snd.cash();
         deedFly(e.sq, e.p);
@@ -325,8 +363,6 @@
         toast(st.pl[e.p].n + ' pays ' + K.fmt(e.a) + ' rent to ' + st.pl[e.o].n); await sleep(fast() ? 300 : 700); break;
       case 'card':
         Snd.card(); await showCard(e); break;
-      case 'jail':
-        Snd.jail(); break;
       case 'turn':
         Snd.turn();
         if (st.pl[e.p]) { Scene.setActive(e.p, K.COLORS[st.pl[e.p].c]); banner((mine(e.p) && G.mode === 'online' ? 'Your turn' : st.pl[e.p].n + '\u2019s turn'), K.COLORS[st.pl[e.p].c]); await sleep(fast() ? 400 : 900); }
@@ -348,6 +384,32 @@
   }
 
   // ----- bots (host and local only) -----
+  // zoom on the square a token stopped on and show everyone what it is
+  function landing(p, sq, jailed) {
+    var st = G.st, s = B[sq], pl = st.pl[p]; if (!pl) return Promise.resolve();
+    Scene.focusSquare(sq); Scene.highlight(sq);
+    var head = s.g ? K.GROUPS[s.g].color : s.t === 'qismat' ? '#f08a24' : s.t === 'khazana' ? '#2a7fd4' : '#0b4d34';
+    var dark = s.g === 'yellow' || s.g === 'sky';
+    var o = G.view && G.view[sq], line = '', sub = '';
+    if (jailed) { line = 'Sent to jail'; sub = 'Roll doubles, pay ' + K.fmt(K.BAIL) + ' or use a card to get out.'; }
+    else if (s.price) {
+      if (!o) { line = 'For sale \u00b7 ' + K.fmt(s.price); sub = s.t === 'prop' ? 'Base rent ' + K.fmt(s.rent[0]) : s.t === 'station' ? 'Railway station' : 'Utility'; }
+      else if (o.o === p) { line = 'Already owned by ' + pl.n; sub = o.h ? (o.h === 5 ? 'Hotel' : o.h + ' house' + (o.h > 1 ? 's' : '')) : ''; }
+      else if (o.m) { line = 'Owned by ' + st.pl[o.o].n; sub = 'Mortgaged \u2014 no rent'; }
+      else { var sum = st.dice ? st.dice[0] + st.dice[1] : 7; line = 'Owned by ' + st.pl[o.o].n; sub = 'Rent ' + K.fmt(E.rentFor({ own: G.view, pl: st.pl }, sq, sum)); }
+    }
+    else if (s.t === 'tax') { line = 'Pay ' + K.fmt(s.amt); }
+    else if (s.t === 'qismat' || s.t === 'khazana') { line = 'Draw a ' + (s.t === 'qismat' ? 'Qismat' : 'Khazana') + ' card'; }
+    else if (s.t === 'start') { line = 'Collect your salary'; }
+    else if (s.t === 'jail') { line = pl.jail ? 'In jail' : 'Just visiting'; }
+    else if (s.t === 'dhaba') { line = st.set.rules.jackpot && st.pot ? 'Jackpot ' + K.fmt(st.pot) : 'Free rest stop'; }
+    else if (s.t === 'gotojail') { line = 'Go to jail!'; }
+    var c = $('landCard');
+    c.innerHTML = '<div class="lc" style="--pc:' + K.COLORS[pl.c] + '"><div class="h" style="background:' + head + ';color:' + (dark ? '#111' : '#fff') + '">' + esc(s.name) + (s.city ? '<small>' + esc(s.city) + '</small>' : '') + '</div>' +
+      '<div class="b"><div class="who">' + esc(pl.n) + ' landed here</div><div class="ln">' + esc(line) + '</div>' + (sub ? '<div class="sb">' + esc(sub) + '</div>' : '') + '</div></div>';
+    c.classList.remove('hide');
+    return sleep(fast() ? 1000 : 2000).then(function () { c.classList.add('hide'); });
+  }
   function banner(text, color) {
     var b = $('banner'); b.innerHTML = ''; var s = document.createElement('span'); s.textContent = text; s.style.setProperty('--bc', color || '#0b4d34');
     b.appendChild(s); b.classList.remove('hide'); clearTimeout(G.banT); G.banT = setTimeout(function () { b.classList.add('hide'); }, 1600);
@@ -398,10 +460,9 @@
       var offline = G.mode === 'online' && G.away && G.away[i];
       if (offline) badges += '<span class="badge off">Offline</span>';
       if (G.mode === 'online' && p.cid === myCid) badges += '<span class="badge">You</span>';
-      var isHost = G.mode === 'online' && G.room && G.room.host === myCid;
-      var seatBot = G.room && G.room.seats[i] && G.room.seats[i].bot;
-      var auto = isHost && p.cid !== myCid && !seatBot && !p.out ? '<button class="alt" data-auto="' + i + '" style="min-height:28px;padding:0 8px;font-size:11px">' + (p.bot ? 'Give back control' : 'Bot plays for them') + '</button>' : '';
-      return '<div class="pc' + (i === st.turn && st.phase !== 'over' ? ' turn' : '') + (p.out ? ' out' : '') + '" id="pc' + i + '" style="--c:' + K.COLORS[p.c] + '">' +
+      var auto = '';
+      if (G.mode === 'online' && G.voice && G.voice.indexOf(p.cid) >= 0) badges += '<span class="badge v">Voice</span>';
+      return '<div class="pc' + (i === st.turn && st.phase !== 'over' ? ' turn' : '') + (p.out ? ' out' : '') + (G.talking && G.talking[p.cid] ? ' talk' : '') + '" id="pc' + i + '" style="--c:' + K.COLORS[p.c] + '">' +
         '<div class="nm">' + esc(p.n) + (i === act && st.phase !== 'over' ? ' \u25C0' : '') + '</div><div class="cash" data-i="' + i + '">' + K.fmt(G.cashShown && G.cashShown[i] !== undefined ? G.cashShown[i] : p.cash) + '</div>' +
         '<div class="meta">' + K.TOKENS[p.tk].name + ' \u00b7 ' + props.length + ' props ' + badges + auto + '</div>' +
         (chips ? '<div class="chips">' + chips + '</div>' : '') + '</div>';
@@ -423,10 +484,7 @@
       })();
     });
   }
-  $('players').addEventListener('click', function (e) {
-    var a = e.target.dataset.auto;
-    if (a !== undefined && G.mode === 'online') { G.sock.emit('autoplay', +a); }
-  });
+
   function floatCash(p, a) {
     var el = $('pc' + p); if (!el || !a) return;
     var f = document.createElement('div'); f.className = 'float';
@@ -476,7 +534,8 @@
           var sq = st.pend.sq; hl = sq;
           msg = 'Buy <em>' + esc(B[sq].name) + '</em> for ' + K.fmt(B[sq].price) + '? You have ' + K.fmt(p.cash) + '.';
           acts.push(btn('Buy ' + K.fmt(B[sq].price), function () { dispatch(act, { t: 'buy' }); }, '', p.cash < B[sq].price));
-          acts.push(btn(st.set.rules.noAuction ? 'Don\u2019t buy' : 'Auction it', function () { dispatch(act, { t: 'decline' }); }, 'alt'));
+          if (!st.set.rules.noAuction) acts.push(btn('Auction it', function () { dispatch(act, { t: 'decline' }); }, 'alt'));
+          acts.push(btn(st.dbl ? 'Skip (roll again)' : 'End turn', function () { dispatch(act, { t: 'skip' }); }, 'alt'));
           acts.push(btn('Card', function () { openDeed(sq); }, 'alt'));
           if (p.cash < B[sq].price) acts.push(btn('Raise cash', function () { openManage(act); }, 'alt'));
           break;
@@ -701,6 +760,7 @@
 
   function leave() {
     clearTimeout(G.botTimer);
+    if (K.Voice.on) K.Voice.leave();
     if (G.mode === 'online') leaveRoom();
     G.mode = null; G.st = null; G.queue = []; G.animating = false;
     Scene.clearBoard(); Scene.setActive(-1); Scene.setSpin(true);
@@ -718,6 +778,8 @@
       '<p><b>Short on cash?</b> Sell buildings back at half price or mortgage property for half its price. Lifting a mortgage costs 10% extra. If you still can\u2019t pay, you\u2019re bankrupt.</p>' +
       '<p><b>Speed die:</b> numbers add to your move. Rickshaw: move, then ride on to the next unowned property. Bus: pick one die or both. Triples: go anywhere.</p>' +
       '<p><b>Trading:</b> on your turn, use Trade to swap property, cash and jail cards.</p>' +
+      '<p><b>End turn:</b> after you move you can always end your turn without buying. The property stays with the bank.</p>' +
+      '<p><b>Voice chat:</b> in online games click Join voice chat and allow the microphone. A player\u2019s card glows green while they talk.</p>' +
       '<p><b>Controls:</b> drag to rotate the board, scroll to zoom, click any square for its card.</p>';
     modal('How to play', body, []);
   }

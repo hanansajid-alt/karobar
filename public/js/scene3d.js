@@ -542,7 +542,7 @@
           t.mesh.position.y = TOP + Math.sin(Math.PI * k) * h;
           t.mesh.rotation.y = ry0 + (ry1 - ry0) * Math.min(1, k * 2);
         }).then(function () { if (sq !== null && R.onStep) R.onStep(sq, i); hop(); });
-        if (sq !== null) follow(end.x, end.z);
+        if (sq !== null) R.orbit.goal = { tx: end.x * 0.85, tz: end.z * 0.85 + 1.5, dist: 20, k: 0.08 };
       }
       hop();
     });
@@ -730,7 +730,7 @@
     var sim = simulate(n, (Math.random() * 1e6) | 0 + 1);
     R.dice.forEach(function (d, i) { d.visible = i < n; });
     for (var i = 0; i < n; i++) paintDie(R.dice[i], sim.tops[i], values[i], i === 2);
-    follow(0, 0, 30);
+    R.orbit.goal = { tx: 0, tz: 1.2, dist: 15, k: 0.12 };
     var frames = sim.frames, dur = frames.length * (1000 / 60) * (fast ? 0.6 : 1);
     if (R.onDiceSound) R.onDiceSound();
     return anim(dur, function (k) {
@@ -749,6 +749,10 @@
   function follow(x, z, dist) {
     R.orbit.goal = { tx: x * 0.6, tz: z * 0.6 + 1.5, dist: dist || 28 };
     dirty();
+  }
+  function focusSquare(sq) {
+    var c = sqCenter(sq);
+    R.orbit.goal = { tx: c.x * 0.9, tz: c.z * 0.9 + 1.5, dist: 14, k: 0.09 }; dirty();
   }
   function overview() { R.orbit.goal = { tx: 0, tz: 1.5, dist: 36 }; dirty(); }
   function setDay(round) {
@@ -802,7 +806,7 @@
     var o = R.orbit;
     if (o.goal) {
       var d = Math.abs(o.goal.tx - o.tx) + Math.abs(o.goal.tz - o.tz) + Math.abs(o.goal.dist - o.dist);
-      if (d > 0.01) { o.tx += (o.goal.tx - o.tx) * 0.05; o.tz += (o.goal.tz - o.tz) * 0.05; o.dist += (o.goal.dist - o.dist) * 0.05; active = true; }
+      var kk = o.goal.k || 0.05; if (d > 0.01) { o.tx += (o.goal.tx - o.tx) * kk; o.tz += (o.goal.tz - o.tz) * kk; o.dist += (o.goal.dist - o.dist) * kk; active = true; }
     }
     if (Math.abs(R.dayGoal - R.dayT) > 0.001) {
       var diff = R.dayGoal - R.dayT; if (diff < -0.5) diff += 1; if (diff > 0.5) diff -= 1;
@@ -910,7 +914,7 @@
 
   K.Scene = {
     init: init, setPlayers: setPlayers, layoutTokens: layoutTokens, moveToken: moveToken, setJumpTarget: setJumpTarget,
-    syncBoard: syncBoard, rollDice: rollDice, hideDice: hideDice, follow: follow, overview: overview, setDay: setDay,
+    syncBoard: syncBoard, rollDice: rollDice, hideDice: hideDice, follow: follow, overview: overview, focusSquare: focusSquare, setDay: setDay,
     highlight: highlight, setSpin: setSpin, setActive: setActive, coinBurst: coinBurst, confetti: confetti, clearBoard: clearBoard, sqCenter: sqCenter, squareAt: squareAt, dirty: dirty,
     set onPick(f) { R.onPick = f; }, set onStep(f) { R.onStep = f; }, set onDiceSound(f) { R.onDiceSound = f; },
     get ready() { return !!R.renderer; }

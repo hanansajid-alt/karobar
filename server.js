@@ -50,6 +50,11 @@ function lobbyView(room) {
   };
 }
 function sendLobby(room) { io.to(room.code).emit('lobby', lobbyView(room)); }
+function sendVoice(room) {
+  const list = new Set();
+  room.seats.forEach(seat => seat.sockets.forEach(id => { const s = io.sockets.sockets.get(id); if (s && s.data.voice) list.add(seat.pid); }));
+  io.to(room.code).emit('voice', [...list]);
+}
 function sendState(room) {
   if (!room.st) return;
   room.stateAt = Date.now();
@@ -112,7 +117,7 @@ io.on('connection', (sock) => {
   const limiter = { n: 0, t: Date.now() };
   sock.use((pkt, next) => { // simple flood guard
     const now = Date.now(); if (now - limiter.t > 1000) { limiter.t = now; limiter.n = 0; }
-    if (++limiter.n > 40) return; next();
+    if (++limiter.n > 80) return; next();
   });
 
   function attach(r, seat) {
@@ -123,7 +128,9 @@ io.on('connection', (sock) => {
     if (!room || !pid) return;
     const seat = room.seats.find(s => s.pid === pid);
     if (seat) { seat.sockets.delete(sock.id); seat.lastSeen = Date.now(); }
+    sock.data.voice = false;
     sock.leave(room.code);
+    sendVoice(room);
     const r = room; room = null;
     if (!r.st) {
       // in the lobby, a player who leaves (not the host) frees their seat
@@ -216,11 +223,14 @@ io.on('connection', (sock) => {
     room.chat.push(msg); if (room.chat.length > 60) room.chat.shift();
     io.to(room.code).emit('chat', msg);
   });
-  sock.on('autoplay', (seatIdx) => { // host can hand a missing player's seat to a bot, and back
-    if (!room || !room.st || room.host !== pid) return;
-    const p = room.st.pl[seatIdx | 0]; const seat = room.seats[seatIdx | 0];
-    if (!p || !seat || seat.pid === pid || seat.bot) return;
-    p.bot = !p.bot; sendState(room);
+  sock.on('voice', (d) => {
+    if (!room) return; sock.data.voice = !!(d && d.on); sock.data.pid = pid;
+    sendVoice(room);
+  });
+  sock.on('rtc', (d) => {
+    if (!room || !d || !d.to || !d.data) return;
+    const seat = room.seats.find(s => s.pid === d.to); if (!seat) return;
+    seat.sockets.forEach(id => { const s = io.sockets.sockets.get(id); if (s) s.emit('rtc', { from: pid, data: d.data }); });
   });
   sock.on('reclaim', () => { // a player who comes back takes their seat from the stand-in bot
     if (!room || !room.st) return; const i = room.seats.findIndex(s => s.pid === pid);

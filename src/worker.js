@@ -55,6 +55,8 @@ export class Room extends DurableObject {
     return { code: r.code, host: r.host, started: !!r.st, settings: r.settings, seats: r.seats.map(s => ({ pid: s.pid, name: s.name, token: s.token, bot: s.bot, online: this.online(s) })) };
   }
   sendLobby() { this.broadcast('lobby', this.lobbyView()); }
+  voiceList() { const set = new Set(); for (const ws of this.sockets()) { const a = ws.deserializeAttachment() || {}; if (a.joined && a.voice) set.add(a.pid); } return [...set]; }
+  broadcastVoice(skip) { const list = this.voiceList().filter(p => p !== skip); this.broadcast('voice', list); }
   away() { return this.room.seats.map(s => !s.bot && this.sockets(s.pid).length === 0); }
   async sendState() {
     const r = this.room; if (!r.st) return;
@@ -122,7 +124,7 @@ export class Room extends DurableObject {
     // flood guard
     const now = Date.now(); if (now - att.t > 1000) { att.t = now; att.n = 0; } att.n++;
     ws.serializeAttachment(att);
-    if (att.n > 40) return;
+    if (att.n > 80) return;
     const pid = att.pid;
     const ok = (v) => m.id && ws.send(JSON.stringify({ e: 'ack', id: m.id, d: Object.assign({ ok: true }, v) }));
     const fail = (err) => m.id && ws.send(JSON.stringify({ e: 'ack', id: m.id, d: { ok: false, err } }));
@@ -156,6 +158,7 @@ export class Room extends DurableObject {
         await this.save();
         ok({ code: r.code });
         this.sendLobby();
+        this.send(ws, 'voice', this.voiceList());
         if (r.st) { this.send(ws, 'chatlog', r.chat.slice(-30)); await this.sendState(); }
         return;
       }
@@ -211,11 +214,16 @@ export class Room extends DurableObject {
         r.chat.push(msg); if (r.chat.length > 60) r.chat.shift();
         await this.save(); this.broadcast('chat', msg); return;
       }
-      case 'autoplay': {
-        if (!r.st || !isHost()) return;
-        const i = d | 0, p = r.st.pl[i], s = r.seats[i];
-        if (!p || !s || s.pid === pid || s.bot) return;
-        p.bot = !p.bot; await this.sendState(); return;
+      case 'voice': {
+        att.voice = !!(d && d.on); ws.serializeAttachment(att);
+        this.broadcastVoice(); return;
+      }
+      case 'rtc': {
+        const to = clean(d && d.to, 24); if (!to || to === pid || !d.data) return;
+        const data = JSON.stringify({ e: 'rtc', d: { from: pid, data: d.data } });
+        if (data.length > 16000) return;
+        for (const w of this.sockets(to)) try { w.send(data); } catch (x) { }
+        return;
       }
       case 'reclaim': {
         if (!r.st || !seat) return; const i = r.seats.indexOf(seat);
@@ -235,6 +243,8 @@ export class Room extends DurableObject {
     if (!r.st && seat && !still && seat.pid !== r.host) r.seats = r.seats.filter(s => s !== seat);
     await this.save();
     this.sendLobby();
+    if (closing) { const a = closing.deserializeAttachment() || {}; if (a.voice) { a.voice = false; try { closing.serializeAttachment(a); } catch (x) { } } }
+    this.broadcastVoice();
     if (r.st) await this.sendState();
   }
 }

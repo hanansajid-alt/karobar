@@ -541,6 +541,14 @@
         startAuction(st, dsq);
         return ok();
       }
+      case 'skip': {
+        if (!isTurn || ph !== 'buy') return err('Nothing to skip.');
+        ev(st, { k: 'msg' }, name(st, p) + ' doesn\u2019t buy ' + sqName(st.pend.sq) + '.');
+        st.pend = null;
+        afterLand(st);
+        if (st.phase === 'done') nextTurn(st);
+        return ok();
+      }
       case 'bid': {
         if (ph !== 'auction' || st.pend.cur !== p) return err('Not your bid.');
         var amt = Math.floor(a.a);
