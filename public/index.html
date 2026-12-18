@@ -90,7 +90,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
           <p class="note" id="linkText" style="word-break:break-all"></p>
           <div class="lbl">Players in the room</div>
           <div id="oSeats"></div>
-          <div class="row"><button class="alt" id="oAddBot">+ Add bot</button><span class="note">Your token</span><select id="oTok2" aria-label="Your token"></select></div>
+          <div class="row"><button class="alt" id="oVoice">Join voice chat</button><button class="alt" id="oAddBot">+ Add bot</button><span class="note">Your token</span><select id="oTok2" aria-label="Your token"></select></div>
           <p class="note" id="oSet"></p>
         </div>
       </div>
@@ -154,7 +154,10 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #banner{position:fixed;left:0;right:0;top:38%;text-align:center;pointer-events:none;z-index:15}
 #banner span{display:inline-block;font-family:"Baloo 2";font-weight:800;font-size:clamp(34px,6vw,64px);color:#fff;padding:6px 40px;background:linear-gradient(90deg,transparent,var(--bc) 18%,var(--bc) 82%,transparent);text-shadow:0 3px 0 rgba(0,0,0,.35);animation:ban 1.5s ease-in-out forwards}
 @keyframes ban{0%{opacity:0;transform:translateX(-60px) scaleY(.6)}18%{opacity:1;transform:none}80%{opacity:1;transform:none}100%{opacity:0;transform:translateX(60px)}}
-#top .tb.live{background:#2ec27e;color:#06301c}
+#top .tb.live,#oVoice.live{background:#2ec27e;color:#06301c;border-color:#2ec27e}
+#voiceBtn{margin-left:auto}
+@media(max-width:440px){#top #roundPill{display:none!important}#top{gap:5px}}
+#voiceBtn~#menuBtn{margin-left:0}
 .pc.talk{box-shadow:0 0 0 3px #2ec27e,0 0 22px rgba(46,194,126,.7)}
 .badge.v{background:#2ec27e;color:#06301c}
 #landCard{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:14;pointer-events:none}
@@ -272,7 +275,7 @@ html,body{height:100dvh}
   .mfoot button{flex:1}
   .mrow{grid-template-columns:10px minmax(0,1fr)}
   .mrow .bt{grid-column:1/-1;justify-content:flex-start}
-  .toast{top:auto;bottom:calc(var(--barH,120px) + 16px);font-size:14px}
+  .toast{top:auto!important;bottom:calc(var(--barH,120px) + 16px);font-size:14px;height:auto;max-width:calc(100% - 24px)}
 }
 /* phones held sideways: everything slimmer so the board stays visible */
 @media(max-height:500px) and (orientation:landscape){
@@ -326,11 +329,11 @@ html,body{height:100dvh}
     <span class="pill" id="roundPill">Round 1</span>
     <span class="pill" id="potPill"></span>
     <span class="pill" id="codePill"></span>
+    <button class="tb hide" id="voiceBtn" aria-pressed="false">Join voice chat</button>
     <button class="tb hide" id="muteBtn">Mute mic</button>
     <button class="tb" id="chatBtn" aria-expanded="false">Chat<i id="chatDot" class="hide"></i></button>
     <button class="tb" id="menuBtn" aria-expanded="false" aria-controls="topActions">Menu</button>
     <div id="topActions">
-      <button class="tb hide" id="voiceBtn">Join voice chat</button>
       <button class="tb" id="camBtn" title="Reset camera">View</button>
       <button class="tb" id="sndBtn">Sound on</button>
       <button class="tb" id="rulesBtn">Rules</button>

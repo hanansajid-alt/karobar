@@ -137,7 +137,7 @@
       ingest(d.st);
     });
     sock.on('chat', function (m) { chatLine(m); });
-    sock.on('voice', function (list) { G.voice = Array.isArray(list) ? list : []; renderVoice(); if (G.st) renderPlayers(); });
+    sock.on('voice', function (list) { G.voice = Array.isArray(list) ? list : []; renderVoice(); if (G.st) renderPlayers(); if (G.room) renderRoom(); });
     K.Voice.attach(sock, myCid);
     sock.on('chatlog', function (list) { (list || []).forEach(chatLine); });
     sock.on('kicked', function () { G.room = null; G.roomCode = null; try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
@@ -178,7 +178,7 @@
     $('linkText').textContent = 'Invite link: ' + inviteLink();
     $('oSeats').innerHTML = r.seats.map(function (s, i) {
       return '<div class="seat" style="grid-template-columns:28px minmax(0,1fr) auto 36px"><span class="dot" style="background:' + K.COLORS[i] + '"></span><b>' + esc(s.name) + '</b><span class="note">' + esc(K.TOKENS[s.token].name) +
-        (s.bot ? ' \u00b7 bot' : s.pid === r.host ? ' \u00b7 host' : '') + (s.pid === myCid ? ' \u00b7 you' : '') + (!s.online ? ' \u00b7 offline' : '') + '</span>' +
+        (s.bot ? ' \u00b7 bot' : s.pid === r.host ? ' \u00b7 host' : '') + (s.pid === myCid ? ' \u00b7 you' : '') + (!s.online ? ' \u00b7 offline' : '') + ((G.voice || []).indexOf(s.pid) >= 0 ? ' \u00b7 <b style="color:#2ec27e">voice</b>' : '') + '</span>' +
         (host && s.pid !== myCid ? '<button class="x" data-kick="' + esc(s.pid) + '" aria-label="Remove">\u00d7</button>' : '<span></span>') + '</div>';
     }).join('');
     $('oAddBot').classList.toggle('hide', !host); $('oAddBot').disabled = r.seats.length >= 6;
@@ -200,6 +200,7 @@
   $('copyLink').onclick = function () { copy(inviteLink(), 'Invite link copied. Send it to your friends.'); };
   $('leaveRoom').onclick = function () { leaveRoom(); };
   function leaveRoom() {
+    if (K.Voice.on) K.Voice.leave();
     if (G.sock) G.sock.emit('leave');
     G.room = null; G.roomCode = null; G.settingsLoaded = false;
     try { sessionStorage.removeItem('kb-room'); history.replaceState(null, '', location.pathname); } catch (e) { }
@@ -230,15 +231,20 @@
   };
   K.Voice.onChange = renderVoice;
   function renderVoice() {
-    var V = K.Voice, on = V.on;
+    var V = K.Voice, on = V.on, small = window.innerWidth <= 600;
     $('voiceBtn').classList.toggle('hide', G.mode !== 'online');
-    $('voiceBtn').textContent = on ? 'Leave voice' : 'Join voice chat';
+    $('voiceBtn').textContent = on ? (small ? 'Mic on' : 'Leave voice') : (small ? 'Mic' : 'Join voice chat');
+    $('voiceBtn').title = on ? 'Leave voice chat' : 'Join voice chat';
+    $('voiceBtn').setAttribute('aria-pressed', on ? 'true' : 'false');
     $('voiceBtn').classList.toggle('live', on);
-    $('muteBtn').classList.toggle('hide', !on);
-    $('muteBtn').textContent = V.muted ? 'Unmute mic' : 'Mute mic';
-    var others = (G.voice || []).filter(function (p) { return p !== myCid; }).length;
-    $('voiceBtn').title = others ? others + ' other player' + (others > 1 ? 's' : '') + ' in voice' : 'Nobody else in voice yet';
+    $('muteBtn').classList.toggle('hide', !on || G.mode !== 'online');
+    $('muteBtn').textContent = V.muted ? (small ? 'Unmute' : 'Unmute mic') : (small ? 'Mute' : 'Mute mic');
+    $('oVoice').textContent = on ? 'Leave voice chat' : 'Join voice chat';
+    $('oVoice').classList.toggle('live', on);
+
   }
+  window.addEventListener('resize', function () { renderVoice(); });
+  $('oVoice').onclick = function () { $('voiceBtn').onclick(); };
   $('voiceBtn').onclick = function () {
     var V = K.Voice;
     if (V.on) { V.leave(); toast('You left voice chat'); return; }
