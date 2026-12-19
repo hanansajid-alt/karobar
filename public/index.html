@@ -36,7 +36,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #stage canvas{display:block;touch-action:none}
 .hide{display:none!important}
 /* lobby */
-#lobby{position:fixed;inset:0;display:grid;place-items:center;padding:16px;overflow:auto;background:linear-gradient(180deg,rgba(6,30,21,.15),rgba(6,30,21,.55))}
+#lobby{position:fixed;inset:0;display:grid;place-items:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));overflow:auto;background:linear-gradient(180deg,rgba(6,30,21,.15),rgba(6,30,21,.55))}
 .lob{width:min(980px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:18px;align-items:start}
 .brand{padding:22px 8px}
 .brand h1{font-size:clamp(46px,8vw,84px);color:#fff;text-shadow:0 4px 0 #062a1d,0 10px 30px rgba(0,0,0,.35);letter-spacing:.5px}
@@ -127,7 +127,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 
 <style>
 /* game HUD */
-#hud{position:fixed;inset:0;pointer-events:none}
+#hud{position:fixed;top:env(safe-area-inset-top,0px);bottom:env(safe-area-inset-bottom,0px);left:env(safe-area-inset-left,0px);right:env(safe-area-inset-right,0px);pointer-events:none}
 #hud>*{pointer-events:auto}
 #top{position:absolute;top:10px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:6px 8px 6px 14px;white-space:nowrap}
 #top b{font-family:"Baloo 2";font-size:20px;color:var(--gold)}
@@ -157,7 +157,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #chatForm{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
 #chatForm input{flex:1;min-height:38px;font-size:14px}
 #chatForm button{min-height:38px;padding:0 12px;font-size:13px}
-#banner{position:fixed;left:0;right:0;top:38%;text-align:center;pointer-events:none;z-index:15}
+#banner{position:absolute;left:0;right:0;top:38%;text-align:center;pointer-events:none;z-index:15}
 #banner span{display:inline-block;font-family:"Baloo 2";font-weight:800;font-size:clamp(34px,6vw,64px);color:#fff;padding:6px 40px;background:linear-gradient(90deg,transparent,var(--bc) 18%,var(--bc) 82%,transparent);text-shadow:0 3px 0 rgba(0,0,0,.35);animation:ban 1.5s ease-in-out forwards}
 @keyframes ban{0%{opacity:0;transform:translateX(-60px) scaleY(.6)}18%{opacity:1;transform:none}80%{opacity:1;transform:none}100%{opacity:0;transform:translateX(60px)}}
 .ib{display:inline-flex;align-items:center;gap:6px}
@@ -175,7 +175,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #micBtn~#menuBtn{margin-left:0}
 .pc.talk{box-shadow:0 0 0 3px #2ec27e,0 0 22px rgba(46,194,126,.7)}
 .badge.v{background:#2ec27e;color:#06301c}
-#landCard{position:fixed;left:50%;top:84px;transform:translateX(-50%);z-index:14;pointer-events:none}
+#landCard{position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:14;pointer-events:none}
 #landCard .lc{width:250px;background:#fbf7ea;color:#14201a;border-radius:14px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.45),0 0 0 3px var(--pc);animation:lcin .35s ease-out;text-align:center}
 #landCard .h{padding:12px 12px 10px;font-family:"Baloo 2";font-weight:800;font-size:22px;line-height:1.05}
 #landCard .h small{display:block;font-size:13px;font-weight:700;opacity:.85}
@@ -184,7 +184,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #landCard .ln{font-family:"Baloo 2";font-weight:800;font-size:22px;line-height:1.1;margin-top:2px}
 #landCard .sb{font-size:14px;color:#444;font-weight:700}
 @keyframes lcin{from{opacity:0;transform:translateY(-14px) scale(.9)}to{opacity:1;transform:none}}
-#deedFly{position:fixed;left:50%;top:50%;z-index:16;pointer-events:none}
+#deedFly{position:absolute;left:50%;top:50%;z-index:16;pointer-events:none}
 #deedFly .d{width:220px;background:#fbf7ea;color:#14201a;border-radius:12px;box-shadow:0 20px 50px rgba(0,0,0,.45);overflow:hidden;animation:deed 1.9s ease-in-out forwards;text-align:center}
 #deedFly .d .h{padding:12px 10px;font-family:"Baloo 2";font-weight:800;font-size:20px;line-height:1.1}
 #deedFly .d .b{padding:10px;font-weight:700}
@@ -198,7 +198,7 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 #acts:empty{display:none}
 #diceShow{position:absolute;left:50%;top:70px;transform:translateX(-50%);font-family:"Baloo 2";font-weight:800;font-size:22px;background:#fff;color:var(--ink);border-radius:12px;padding:4px 14px;box-shadow:0 8px 20px rgba(0,0,0,.25)}
 /* modals */
-.modal{position:fixed;inset:0;background:rgba(3,20,14,.55);display:grid;place-items:center;padding:14px;z-index:20}
+.modal{position:fixed;inset:0;background:rgba(3,20,14,.55);display:grid;place-items:center;padding:max(14px,env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) max(14px,env(safe-area-inset-bottom,0px)) max(14px,env(safe-area-inset-left,0px));z-index:20}
 .mbox{background:var(--paper);color:var(--ink);border-radius:18px;width:min(460px,100%);max-height:calc(100% - 20px);overflow:auto;box-shadow:0 30px 80px rgba(0,0,0,.5)}
 .mbox.wide{width:min(760px,100%)}
 .mhead{padding:16px 18px;color:#fff;background:var(--g);display:flex;justify-content:space-between;align-items:center;gap:10px}
@@ -229,7 +229,6 @@ table.rent tr.cur td{color:#d7312d}
 @media(max-width:560px){.tcols{grid-template-columns:minmax(0,1fr)}}
 /* ---------- responsive layout ---------- */
 html,body{height:100dvh}
-#hud{padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
 #topActions{display:contents}
 #menuBtn,#chatBtn{display:none}
 #chatBtn{position:relative}
@@ -252,8 +251,9 @@ html,body{height:100dvh}
 /* tablets in portrait and small laptops: log becomes a slide-up chat sheet */
 @media(max-width:900px){
   #chatBtn{display:inline-flex;align-items:center}
-  #log{display:flex!important;position:fixed;left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:min(60dvh,460px);z-index:13;transform:translateY(calc(100% + 30px));transition:transform .25s ease;box-shadow:0 -10px 40px rgba(0,0,0,.45)}
-  #log.open{transform:none}
+  #log{display:flex!important;position:fixed;left:calc(8px + env(safe-area-inset-left,0px));right:calc(8px + env(safe-area-inset-right,0px));top:auto;bottom:calc(8px + env(safe-area-inset-bottom,0px));width:auto;max-height:min(60dvh,460px);z-index:13;transform:translateY(calc(100% + 30px));transition:transform .25s ease;box-shadow:0 -10px 40px rgba(0,0,0,.45)}
+  #log:not(.open){transform:translateY(calc(100% + 60px + env(safe-area-inset-bottom,0px)));visibility:hidden;transition:transform .25s ease,visibility 0s .25s}
+  #log.open{transform:none;visibility:visible;transition:transform .25s ease}
   #log.min #logList{display:block}
   #logMin{display:inline-flex;align-items:center}
   #log h3::after{content:'';flex:1}
@@ -276,7 +276,7 @@ html,body{height:100dvh}
   .pc .cash{font-size:15px}
   .pc .meta{font-size:11px;gap:4px}
   .pc .meta .badge{font-size:10px;padding:0 4px}
-  #bar{bottom:calc(6px + env(safe-area-inset-bottom));width:calc(100% - 12px);border-radius:14px;padding:9px 10px}
+  #bar{bottom:6px;width:calc(100% - 12px);border-radius:14px;padding:9px 10px}
   #msg{font-size:14px;margin-bottom:6px;line-height:1.3}
   #acts{gap:6px}
   #acts button{min-height:42px;padding:0 12px;font-size:14px;flex:1 1 auto}
@@ -290,7 +290,7 @@ html,body{height:100dvh}
   .mfoot button{flex:1}
   .mrow{grid-template-columns:10px minmax(0,1fr)}
   .mrow .bt{grid-column:1/-1;justify-content:flex-start}
-  .toast{top:auto!important;bottom:calc(var(--barH,120px) + 16px);font-size:14px;height:auto;max-width:calc(100% - 24px)}
+  .toast{top:auto!important;bottom:calc(var(--barH,120px) + 16px + env(safe-area-inset-bottom,0px));font-size:14px;height:auto;max-width:calc(100% - 24px)}
 }
 /* phones held sideways: everything slimmer so the board stays visible */
 @media(max-height:500px) and (orientation:landscape){
@@ -313,7 +313,7 @@ html,body{height:100dvh}
 }
 /* lobby on small screens */
 @media(max-width:600px){
-  #lobby{padding:10px 8px calc(10px + env(safe-area-inset-bottom));place-items:start center}
+  #lobby{padding:max(10px,env(safe-area-inset-top,0px)) max(8px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px)) max(8px,env(safe-area-inset-left,0px));place-items:start center}
   .brand{padding:4px 2px}
   .brand h1{font-size:44px}
   .brand p{font-size:15px;margin-top:4px}
@@ -333,7 +333,7 @@ html,body{height:100dvh}
 }
 @media(max-height:500px) and (orientation:landscape){#lobby{place-items:start center}.lob{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}.brand h1{font-size:40px}}
 .bidbig{font-family:"Baloo 2";font-size:40px;font-weight:800;color:var(--g)}
-.toast{position:fixed;left:50%;top:120px;transform:translateX(-50%);background:#fff;color:var(--ink);font-weight:800;border-radius:12px;padding:10px 16px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.3);animation:fl2 2.6s forwards;max-width:90%}
+.toast{position:fixed;left:50%;top:calc(120px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:#fff;color:var(--ink);font-weight:800;border-radius:12px;padding:10px 16px;z-index:30;box-shadow:0 10px 30px rgba(0,0,0,.3);animation:fl2 2.6s forwards;max-width:90%}
 @keyframes fl2{0%{opacity:0;transform:translate(-50%,-8px)}10%{opacity:1;transform:translate(-50%,0)}85%{opacity:1}100%{opacity:0}}
 .win h2{font-size:42px;color:var(--g)}
 .rank{display:grid;grid-template-columns:28px minmax(0,1fr) auto;gap:8px;padding:6px 0;border-bottom:1px solid #e6dfca;align-items:center}

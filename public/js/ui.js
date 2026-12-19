@@ -292,6 +292,8 @@
     G.lastEv = fromNet ? st.eid : 0;
     $('lobby').classList.add('hide'); $('hud').classList.remove('hide');
     Scene.setSpin(false);
+    Scene.resetView();
+    lockPortrait();
     Scene.clearBoard();
     Scene.setPlayers(st.pl);
     Scene.layoutTokens(st);
@@ -824,7 +826,13 @@
     setTimeout(function () { d.remove(); }, 2700);
   }
   $('rulesBtn').onclick = showRules;
-  $('camBtn').onclick = function () { Scene.overview(); };
+  $('camBtn').onclick = function () { Scene.resetView(); };
+  // phones play upright; the installed app on Android stays in portrait (iPhone: use the phone's rotation lock)
+  function isPhone() { return Math.min(screen.width, screen.height) < 600 && matchMedia('(pointer:coarse)').matches; }
+  function lockPortrait() {
+    if (!isPhone()) return;
+    try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(function () { }); } catch (e) { }
+  }
   $('sndBtn').onclick = function () { Snd.toggle(); renderTop(); };
   $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'A bot will take over your seat after a short while. You can rejoin with the room code.' : 'You will go back to the lobby.', leave); };
   // ----- small-screen menu and chat sheet -----
@@ -882,6 +890,7 @@
   // ================= BOOT =================
   function boot() {
     renderLocalSeats(); modeUI();
+    if (standalone) lockPortrait();
     var hashCode = (location.hash || '').replace('#', '').toUpperCase();
     if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('oCode').value = hashCode; try { if (!sessionStorage.getItem('kb-room')) lobErr('You were invited to room ' + hashCode + '. Type your name and press Join.'); } catch (e) { } }
     showTab(/^https?:$/.test(location.protocol) ? 'online' : 'local');

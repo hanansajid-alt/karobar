@@ -927,6 +927,15 @@
       bits.forEach(function (b) { var u = b.userData; b.position.y = Math.max(TOP + 0.02, b.position.y - u.v * dt); b.position.x += Math.sin(k * 20 + u.ph) * dt; b.rotation.x += u.s * dt; b.rotation.y += u.s * dt * 0.7; });
     }).then(function () { setTimeout(function () { bits.forEach(function (b) { R.scene.remove(b); }); dirty(); }, 4000); });
   }
+  // straight-on view at the start of a game; looks down more steeply on tall phone screens
+  function resetView() {
+    R.spin = false;
+    var asp = R.cont.clientWidth / Math.max(1, R.cont.clientHeight);
+    R.orbit.az = 0;
+    R.orbit.el = asp < 0.8 ? 1.2 : asp < 1 ? 1.1 : 0.95;
+    R.orbit.goal = { tx: 0, tz: 1.5, dist: 36 * (R.fit || 1), k: 0.12 };
+    dirty();
+  }
   function setSpin(on) { R.spin = !!on; if (on) { R.orbit.goal = { tx: 0, tz: 1.5, dist: 40 * (R.fit || 1) }; R.orbit.el = 0.75; } dirty(); }
   function clearBoard() {
     for (var k in R.ownMarks) R.scene.remove(R.ownMarks[k]); R.ownMarks = {};
@@ -937,7 +946,7 @@
   K.Scene = {
     init: init, setPlayers: setPlayers, layoutTokens: layoutTokens, moveToken: moveToken, setJumpTarget: setJumpTarget,
     syncBoard: syncBoard, rollDice: rollDice, hideDice: hideDice, follow: follow, overview: overview, focusSquare: focusSquare, setDay: setDay,
-    highlight: highlight, setSpin: setSpin, setActive: setActive, coinBurst: coinBurst, confetti: confetti, clearBoard: clearBoard, sqCenter: sqCenter, squareAt: squareAt, dirty: dirty,
+    highlight: highlight, setSpin: setSpin, resetView: resetView, setActive: setActive, coinBurst: coinBurst, confetti: confetti, clearBoard: clearBoard, sqCenter: sqCenter, squareAt: squareAt, dirty: dirty,
     set onPick(f) { R.onPick = f; }, set onStep(f) { R.onStep = f; }, set onDiceSound(f) { R.onDiceSound = f; },
     get ready() { return !!R.renderer; }
   };
