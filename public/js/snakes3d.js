@@ -1,8 +1,8 @@
 /* Saanp Seedhi in 3D: truck-art board, tapered patterned snakes with heads and tongues, bamboo ladders,
    physics dice, hops, ladder climbs and snake slides. */
-import { THREE, createStage, makePawn, createDice, canvasTex, ease } from './stage3d.js';
+import { THREE, createStage, makePawn, createDice, canvasTex, ease, makeFrame, makeTiles } from './stage3d.js';
 
-const C = 1.4, TOP = 0.2, HALF = C * 5;
+const C = 1.4, TOP = 0.34, HALF = C * 5;
 const SNAKE_COLS = [['#3f6b2a', '#d9c46a'], ['#6b4a2b', '#e0b46b'], ['#22281f', '#e8d35a'], ['#a8401f', '#f0c99a'], ['#7a5a12', '#2b1a08'], ['#2f5a6b', '#a9d0dc'], ['#4c7a3a', '#1f3315'], ['#8a2a2a', '#f2e2b0']];
 function sq(n) { // centre of square n (1..100), or the start spot for 0
   if (n <= 0) return { x: -HALF + 1.2, z: HALF + 1.75 };
@@ -15,49 +15,48 @@ export function createSnakesScene(colors) {
   let stage, pawns = [], dice, st0 = null, deco = [], snakes = [], ladders = [], layoutKey = '';
   const cols = colors.map(c => c.hex);
 
-  function paintBoard() {
+  // ---------- the board: raised lacquered tiles in a wooden frame ----------
+  const PAL = ['#f4a259', '#5b8e7d', '#bc4b51', '#8cb369', '#e9c46a', '#6c8ead', '#e07a5f', '#9a8fbf'], CREAM = '#fbf3e4';
+  function tileColor(n) { if (n === 100) return '#f0c23a'; const r = Math.floor((n - 1) / 10), k = (n - 1) % 10; return (r + k) % 2 ? CREAM : PAL[Math.floor((r * 10 + k) / 2) % PAL.length]; }
+  // numbers and little flourishes, drawn once on a see-through sheet that lies on the tiles
+  function decal() {
     const N = 2048, cell = N / 10, cv = document.createElement('canvas'); cv.width = cv.height = N;
     const g = cv.getContext('2d');
-    const pal = ['#ffd27a', '#fff4dc', '#9fe7dc', '#fff4dc', '#ffb3c8', '#fff4dc', '#c3cbff', '#fff4dc'];
     for (let n = 1; n <= 100; n++) {
       const r = Math.floor((n - 1) / 10), k = (n - 1) % 10, c = r % 2 ? 9 - k : k;
-      const x = c * cell, y = (9 - r) * cell;
-      g.fillStyle = n === 100 ? '#f3cc2f' : pal[(r + c) % 2 ? (r * 3 + c) % 8 | 1 : (r + c * 2) % 8 & 6];
-      g.fillRect(x, y, cell, cell);
-      // a little painted flower in the corner of the plain squares
-      if ((r + c) % 2 === 0 && n !== 100) {
-        g.save(); g.translate(x + cell * .8, y + cell * .8); g.fillStyle = 'rgba(30,36,86,.12)';
-        for (let i = 0; i < 6; i++) { g.rotate(Math.PI / 3); g.beginPath(); g.ellipse(0, -cell * .08, cell * .035, cell * .08, 0, 0, 7); g.fill(); }
+      const x = c * cell, y = (9 - r) * cell, col = tileColor(n), light = ['#5b8e7d', '#bc4b51', '#6c8ead', '#9a8fbf', '#e07a5f'].indexOf(col) < 0;
+      g.fillStyle = light ? '#24305e' : 'rgba(255,250,240,.95)';
+      g.font = '800 ' + Math.round(cell * (n === 100 ? .36 : .27)) + 'px "Baloo 2", system-ui'; g.textAlign = 'left'; g.textBaseline = 'top';
+      g.fillText(String(n), x + cell * .12, y + cell * .08);
+      if (col === CREAM) { // a small painted flower
+        g.save(); g.translate(x + cell * .74, y + cell * .74); g.fillStyle = 'rgba(36,48,94,.14)';
+        for (let i = 0; i < 6; i++) { g.rotate(Math.PI / 3); g.beginPath(); g.ellipse(0, -cell * .07, cell * .03, cell * .07, 0, 0, 7); g.fill(); }
         g.restore();
       }
-      g.strokeStyle = 'rgba(30,36,86,.35)'; g.lineWidth = 3; g.strokeRect(x, y, cell, cell);
-      g.fillStyle = '#1e2456'; g.font = '800 ' + Math.round(cell * (n === 100 ? .42 : .3)) + 'px "Baloo 2", system-ui'; g.textAlign = 'left'; g.textBaseline = 'top';
-      g.fillText(String(n), x + cell * .09, y + cell * .04);
     }
-    g.font = '800 ' + Math.round(cell * .2) + 'px "Baloo 2", system-ui'; g.fillStyle = '#b3243c';
-    const s1 = sq(1); void s1; g.fillText('START', cell * .09, 9 * cell + cell * .62);
-    g.strokeStyle = '#1e2456'; g.lineWidth = 14; g.strokeRect(7, 7, N - 14, N - 14);
-    return cv;
+    g.font = '800 ' + Math.round(cell * .17) + 'px "Baloo 2", system-ui'; g.fillStyle = '#ffffff'; g.fillText('START', cell * .12, 9 * cell + cell * .66);
+    // a crown on 100
+    const cx = cell * .62, cy = cell * .62; g.fillStyle = '#8a5a00';
+    g.beginPath(); g.moveTo(cx - cell * .2, cy + cell * .12); g.lineTo(cx - cell * .2, cy - cell * .06); g.lineTo(cx - cell * .1, cy + cell * .02); g.lineTo(cx, cy - cell * .12); g.lineTo(cx + cell * .1, cy + cell * .02); g.lineTo(cx + cell * .2, cy - cell * .06); g.lineTo(cx + cell * .2, cy + cell * .12); g.closePath(); g.fill();
+    return canvasTex(cv, stage);
   }
   function buildBoard() {
-    const T = THREE, sc = stage.scene;
-    const top = new T.MeshStandardMaterial({ map: canvasTex(paintBoard(), stage), roughness: .7, envMapIntensity: .25 });
-    const wood = new T.MeshStandardMaterial({ color: '#2a1610', roughness: .45, metalness: .1 });
-    const board = new T.Mesh(new T.BoxGeometry(C * 10, .4, C * 10), [wood, wood, top, wood, wood, wood]);
-    board.receiveShadow = true; sc.add(board);
-    const gold = new T.MeshStandardMaterial({ color: '#e3b33a', metalness: .95, roughness: .22 });
-    const W = C * 10, F = .8;
-    [[0, -(W / 2 + F / 2), W + 2 * F, F], [0, W / 2 + F / 2, W + 2 * F, F], [-(W / 2 + F / 2), 0, F, W], [W / 2 + F / 2, 0, F, W]].forEach(([x, z, w, d]) => {
-      const f = new T.Mesh(new T.BoxGeometry(w, .6, d), wood); f.position.set(x, 0, z); f.castShadow = f.receiveShadow = true; sc.add(f);
-    });
-    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { const s = new T.Mesh(new T.SphereGeometry(.36, 24, 16), gold); s.position.set(a * (W / 2 + F / 2), .36, b * (W / 2 + F / 2)); s.castShadow = true; sc.add(s); });
+    const T = THREE, sc = stage.scene, W = C * 10;
+    const base = new T.Mesh(new T.BoxGeometry(W, .3, W), new T.MeshPhysicalMaterial({ color: '#202a58', roughness: .6, clearcoat: .3 }));
+    base.position.y = .05; base.receiveShadow = true; sc.add(base);
+    makeFrame(stage, W, W, .9, .62, .06);
+    const tiles = [];
+    for (let n = 1; n <= 100; n++) { const p = sq(n); tiles.push({ x: p.x, y: TOP - .07, z: p.z, color: tileColor(n) }); }
+    makeTiles(stage, tiles, C * .94, .14, .08);
+    const sheet = new T.Mesh(new T.PlaneGeometry(W, W), new T.MeshStandardMaterial({ map: decal(), transparent: true, depthWrite: false, roughness: .5, polygonOffset: true, polygonOffsetFactor: -2 }));
+    sheet.rotation.x = -Math.PI / 2; sheet.position.y = TOP + .004; sheet.receiveShadow = true; sc.add(sheet);
     // start mat beside square 1
+    const gold = new T.MeshStandardMaterial({ color: '#e3b33a', metalness: .95, roughness: .22 });
     const st = sq(0);
-    const mat = new T.Mesh(new T.CylinderGeometry(.95, .95, .12, 40), new T.MeshStandardMaterial({ color: '#ff2e7e', roughness: .5 }));
+    const mat = new T.Mesh(new T.CylinderGeometry(.95, .95, .12, 48), new T.MeshPhysicalMaterial({ color: '#ff2e7e', roughness: .45, clearcoat: .6 }));
     mat.position.set(st.x, -.44, st.z); mat.receiveShadow = true; sc.add(mat);
-    const ring = new T.Mesh(new T.TorusGeometry(.9, .05, 8, 48), gold); ring.rotation.x = Math.PI / 2; ring.position.set(st.x, -.38, st.z); sc.add(ring);
+    const ring = new T.Mesh(new T.TorusGeometry(.95, .05, 8, 56), gold); ring.rotation.x = Math.PI / 2; ring.position.set(st.x, -.38, st.z); sc.add(ring);
   }
-
   // ---------- snakes ----------
   // one clock for every snake's body wave (moved on the graphics chip, so it costs almost nothing)
   const snakeTime = { value: 0 };
@@ -219,7 +218,7 @@ export function createSnakesScene(colors) {
   }
 
   S.init = container => {
-    stage = createStage(container, { size: C * 10 + 3.4, skyTop: '#1f5d4c', skyMid: '#14303a', rim: '#9fe7dc' });
+    stage = createStage(container, { size: C * 10 + 3.4, skyTop: '#245a4c', skyMid: '#13302f', rim: '#9fe7dc', felt: '#173d33' });
     buildBoard();
     dice = createDice(stage, 2, .95);
     // idle life: tongues flicker, heads sway

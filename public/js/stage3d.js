@@ -20,31 +20,27 @@ export function createStage(container, opts) {
   container.appendChild(renderer.domElement);
   const scene = new THREE.Scene();
   // night sky gradient behind everything
-  const bg = document.createElement('canvas'); bg.width = 4; bg.height = 256;
-  const bgc = bg.getContext('2d'), gr = bgc.createLinearGradient(0, 0, 0, 256);
-  gr.addColorStop(0, opts.skyTop || '#2b3680'); gr.addColorStop(.6, opts.skyMid || '#171d48'); gr.addColorStop(1, '#0c1030');
-  bgc.fillStyle = gr; bgc.fillRect(0, 0, 4, 256);
+  const bg = document.createElement('canvas'); bg.width = bg.height = 512;
+  const bgc = bg.getContext('2d'), gr = bgc.createRadialGradient(256, 200, 20, 256, 256, 380);
+  gr.addColorStop(0, opts.skyTop || '#2b3680'); gr.addColorStop(.55, opts.skyMid || '#171d48'); gr.addColorStop(1, '#070918');
+  bgc.fillStyle = gr; bgc.fillRect(0, 0, 512, 512);
   const bgt = new THREE.CanvasTexture(bg); bgt.colorSpace = THREE.SRGBColorSpace; scene.background = bgt;
   try { const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(new RoomEnvironment(renderer), 0.04).texture; pm.dispose(); } catch (e) { }
 
-  scene.add(new THREE.HemisphereLight('#c8d2ff', '#2a1a10', 0.35));
-  const key = new THREE.DirectionalLight('#fff0d8', 1.5);
+  scene.add(new THREE.HemisphereLight('#c8d2ff', '#2a1a10', 0.3));
+  const key = new THREE.DirectionalLight('#fff0d8', 1.15);
   key.position.set(-8, 22, 10); key.castShadow = !low;
   key.shadow.mapSize.set(2048, 2048); const sc = key.shadow.camera; sc.left = sc.bottom = -13; sc.right = sc.top = 13; sc.near = 4; sc.far = 60; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(opts.rim || '#7fd8ff', 0.7); rim.position.set(12, 8, -14); scene.add(rim);
+  const rim = new THREE.DirectionalLight(opts.rim || '#7fd8ff', 0.55); rim.position.set(12, 8, -14); scene.add(rim);
+  // a warm lamp over the table: bright board, softly darker edges
+  const lamp = new THREE.SpotLight('#ffe3b8', 90, 60, 0.62, 0.8, 1.6); lamp.position.set(0, 26, 3); lamp.target.position.set(0, 0, 0); scene.add(lamp); scene.add(lamp.target);
 
-  // table: a dark carved-wood disc with a woven runner
-  const tcv = document.createElement('canvas'); tcv.width = tcv.height = 1024;
-  const tg = tcv.getContext('2d');
-  const rg = tg.createRadialGradient(512, 512, 60, 512, 512, 512); rg.addColorStop(0, '#5a2f1c'); rg.addColorStop(.7, '#3a1d12'); rg.addColorStop(1, '#1d0d08');
-  tg.fillStyle = rg; tg.fillRect(0, 0, 1024, 1024);
-  tg.globalAlpha = .07; for (let i = 0; i < 260; i++) { tg.strokeStyle = i % 2 ? '#000' : '#c98b5a'; tg.lineWidth = 1 + Math.random() * 3; tg.beginPath(); const y = Math.random() * 1024; tg.moveTo(0, y); tg.bezierCurveTo(300, y + Math.random() * 40 - 20, 700, y + Math.random() * 40 - 20, 1024, y + Math.random() * 30 - 15); tg.stroke(); }
-  tg.globalAlpha = 1;
-  const tt = new THREE.CanvasTexture(tcv); tt.colorSpace = THREE.SRGBColorSpace;
-  const table = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 1, 72), new THREE.MeshStandardMaterial({ map: tt, roughness: .55, metalness: .05 }));
+  // table: dark polished wood, with a felt mat under the board
+  const table = new THREE.Mesh(new THREE.CylinderGeometry(26, 26, 1, 96), new THREE.MeshPhysicalMaterial({ map: woodTexture(renderer, '#4a2414', '#2a1209', 3), roughness: .5, clearcoat: .35, clearcoatRoughness: .4 }));
   table.position.y = -1.0; table.receiveShadow = !low; scene.add(table);
-
+  const mat = new THREE.Mesh(new RoundedBoxGeometry((opts.size || 16) + 1.6, 0.08, (opts.size || 16) + 1.6, 3, 0.6), new THREE.MeshStandardMaterial({ map: feltTexture(renderer, opts.felt || '#1d2a5c'), roughness: 1 }));
+  mat.position.y = -0.47; mat.receiveShadow = !low; scene.add(mat);
   const cam = new THREE.PerspectiveCamera(36, 1, 0.5, 200);
   const view = { az: 0, el: 1.0, dist: 30, tx: 0, ty: 0, tz: 0, size: opts.size || 16, goal: null, user: 1, fz: 1 };
   function fitDist() {
@@ -52,7 +48,7 @@ export function createStage(container, opts) {
     const half = view.size / 2 * 1.08;
     // leave room for the top bar and the action bar
     const needV = half / v * 1.18, needH = half / (v * a) * 1.04;
-    return Math.max(needV, needH) * (a < 0.75 ? 0.98 : 1);
+    return Math.max(needV, needH) * (a < 0.75 ? 1.06 : 1);
   }
   function placeCam() {
     const d = view.dist * view.user * view.fz;
@@ -285,6 +281,58 @@ export function createDice(stage, count, size) {
     },
     hide() { if (!dice.some(d => d.visible)) return Promise.resolve(); return stage.anim(220, k => dice.forEach(d => { const s = Math.max(0.001, 1 - k); d.scale.set(s, s, s); })).then(() => dice.forEach(d => { d.visible = false; d.scale.set(1, 1, 1); })); }
   };
+}
+
+// ---------- materials ----------
+// wood grain drawn on a canvas
+export function woodTexture(renderer, base, dark, rep) {
+  const W = 1024, H = 512, cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 180; i++) {
+    const y = Math.random() * H, a = .04 + Math.random() * .12;
+    g.strokeStyle = Math.random() < .7 ? dark : '#c98b5a'; g.globalAlpha = a; g.lineWidth = 1 + Math.random() * 4;
+    g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= W; x += 64) g.lineTo(x, y + Math.sin(x / 140 + i) * 6 + (Math.random() - .5) * 3); g.stroke();
+  }
+  for (let i = 0; i < 6; i++) { const x = Math.random() * W, y = Math.random() * H; g.globalAlpha = .18; g.strokeStyle = dark; g.lineWidth = 2; for (let r = 6; r < 40; r += 5) { g.beginPath(); g.ellipse(x, y, r * 2.4, r * .7, 0, 0, 7); g.stroke(); } }
+  g.globalAlpha = 1;
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rep || 1, rep || 1); t.anisotropy = renderer.capabilities.getMaxAnisotropy(); return t;
+}
+export function feltTexture(renderer, color) {
+  const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+  g.fillStyle = color; g.fillRect(0, 0, N, N);
+  const img = g.getImageData(0, 0, N, N), d = img.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 26; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(6, 6); return t;
+}
+// a polished wooden frame with a gold inlay around a board of size w x d
+export function makeFrame(stage, w, d, width, height, y) {
+  const g = new THREE.Group(), wood = new THREE.MeshPhysicalMaterial({ map: woodTexture(stage.renderer, '#5a2c16', '#2a1209', 1), roughness: .38, clearcoat: .8, clearcoatRoughness: .2 });
+  const gold = new THREE.MeshStandardMaterial({ color: '#e3b33a', metalness: .95, roughness: .22 });
+  const W = w + width * 2;
+  [[0, -(d / 2 + width / 2), W, width], [0, d / 2 + width / 2, W, width], [-(w / 2 + width / 2), 0, width, d], [w / 2 + width / 2, 0, width, d]].forEach(([x, z, a, b]) => {
+    const f = new THREE.Mesh(new RoundedBoxGeometry(a, height, b, 3, Math.min(.18, width * .25)), wood); f.position.set(x, y, z); f.castShadow = f.receiveShadow = true; g.add(f);
+  });
+  // gold inlay just inside the frame
+  const iw = w + width * .7, id = d + width * .7, t = .07;
+  [[0, -id / 2, iw, t], [0, id / 2, iw, t], [-iw / 2, 0, t, id], [iw / 2, 0, t, id]].forEach(([x, z, a, b]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(a, .03, b), gold); m.position.set(x, y + height / 2 + .005, z); g.add(m); });
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { const s = new THREE.Mesh(new THREE.SphereGeometry(width * .32, 24, 16), gold); s.position.set(a * (w / 2 + width / 2), y + height / 2, b * (d / 2 + width / 2)); s.castShadow = true; g.add(s); });
+  stage.scene.add(g); return g;
+}
+// many identical raised tiles in one draw call
+export function makeTiles(stage, list, size, h, round, matOpts) {
+  const geo = new RoundedBoxGeometry(size, h, size, 3, round);
+  const mat = new THREE.MeshPhysicalMaterial(Object.assign({ roughness: .42, clearcoat: .55, clearcoatRoughness: .25 }, matOpts || {}));
+  const mesh = new THREE.InstancedMesh(geo, mat, list.length), m4 = new THREE.Matrix4(), c = new THREE.Color();
+  list.forEach((t, i) => { m4.makeTranslation(t.x, t.y, t.z); mesh.setMatrixAt(i, m4); mesh.setColorAt(i, c.set(t.color)); });
+  mesh.instanceMatrix.needsUpdate = true; if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  mesh.castShadow = false; mesh.receiveShadow = true; stage.scene.add(mesh); return mesh;
+}
+export function starGeometry(R, depth) {
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? R * .45 : R; const x = Math.cos(a) * r, y = Math.sin(a) * r; if (i) sh.lineTo(x, y); else sh.moveTo(x, y); }
+  const g = new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelThickness: depth * .4, bevelSize: R * .06, bevelSegments: 2 });
+  g.rotateX(-Math.PI / 2); return g;
 }
 
 // canvas text helper for board painting

@@ -1,5 +1,6 @@
 /* Ludo in 3D: hand-painted board, glossy pawns, physics die, hops, captures, home bursts. */
-import { THREE, createStage, makePawn, createDice, canvasTex, ease } from './stage3d.js';
+import { RoundedBoxGeometry as RoundedBox } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { THREE, createStage, makePawn, createDice, canvasTex, ease, makeFrame, makeTiles, starGeometry } from './stage3d.js';
 
 const L = window.K.Ludo;
 // the 52 track squares as [row, col] on the 15x15 grid, clockwise from Red's start
@@ -23,7 +24,7 @@ const LANE = [k => [7, 1 + k], k => [1 + k, 7], k => [7, 13 - k], k => [13 - k, 
 const YARD = [[-4.5, -4.5], [4.5, -4.5], [4.5, 4.5], [-4.5, 4.5]];
 const PAD = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 const HOMEP = [[-1, 0], [0, -1], [1, 0], [0, 1]];
-const TOP = 0.2; // board surface height
+const TOP = 0.34; // top of the tiles
 
 export function createLudoScene(colors) {
   const S = { onPick: null };
@@ -45,78 +46,62 @@ export function createLudoScene(colors) {
     return out;
   }
 
-  // ---------- board painting ----------
-  function paintBoard() {
-    const N = 2048, cell = N / 15, cv = document.createElement('canvas'); cv.width = cv.height = N;
-    const g = cv.getContext('2d');
-    g.fillStyle = '#fff6e3'; g.fillRect(0, 0, N, N);
-    const X = c => c * cell, rr = (x, y, w, h, r) => { g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r); g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath(); };
-    // yards
-    const yardRC = [[0, 0], [0, 9], [9, 9], [9, 0]];
-    yardRC.forEach(([r, c], col) => {
-      const base = cols[col];
-      g.fillStyle = base; rr(X(c) + 6, X(r) + 6, cell * 6 - 12, cell * 6 - 12, 40); g.fill();
-      // truck-art petals around the courtyard
-      g.save(); g.translate(X(c) + cell * 3, X(r) + cell * 3);
-      for (let i = 0; i < 16; i++) { g.rotate(Math.PI / 8); g.fillStyle = i % 2 ? 'rgba(255,255,255,.22)' : 'rgba(0,0,0,.12)'; g.beginPath(); g.ellipse(0, -cell * 2.55, cell * .22, cell * .42, 0, 0, 7); g.fill(); }
-      g.restore();
-      g.fillStyle = '#fff6e3'; rr(X(c + 1), X(r + 1), cell * 4, cell * 4, 50); g.fill();
-      g.strokeStyle = base; g.lineWidth = 10; rr(X(c + 1) + 14, X(r + 1) + 14, cell * 4 - 28, cell * 4 - 28, 40); g.stroke();
-      for (let k = 0; k < 4; k++) {
-        const px = X(c) + cell * 3 + PAD[k][0] * 1.05 * cell, py = X(r) + cell * 3 + PAD[k][1] * 1.05 * cell;
-        g.fillStyle = base; g.beginPath(); g.arc(px, py, cell * .5, 0, 7); g.fill();
-        g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(px - cell * .12, py - cell * .14, cell * .2, 0, 7); g.fill();
-      }
-    });
-    // track squares
-    g.lineWidth = 4; g.strokeStyle = 'rgba(30,36,80,.55)';
-    TRACK.forEach(([r, c], i) => {
-      const startOf = [0, 13, 26, 39].indexOf(i);
-      g.fillStyle = startOf >= 0 ? cols[startOf] : '#fffdf6'; g.fillRect(X(c), X(r), cell, cell); g.strokeRect(X(c), X(r), cell, cell);
-      if (i % 13 === 8) star(X(c) + cell / 2, X(r) + cell / 2, cell * .34, '#f3cc2f', '#b07d00');
-      if (startOf >= 0) { star(X(c) + cell / 2, X(r) + cell / 2, cell * .3, 'rgba(255,255,255,.9)', 'rgba(0,0,0,.25)'); }
-    });
-    for (let col = 0; col < 4; col++) for (let k = 0; k < 5; k++) { const [r, c] = LANE[col](k); g.fillStyle = cols[col]; g.fillRect(X(c), X(r), cell, cell); g.strokeRect(X(c), X(r), cell, cell); }
-    // arrows into each lane
-    [[7, 0, 0], [0, 7, 1], [7, 14, 2], [14, 7, 3]].forEach(([r, c, col]) => {
-      g.save(); g.translate(X(c) + cell / 2, X(r) + cell / 2); g.rotate([0, Math.PI / 2, Math.PI, -Math.PI / 2][col]);
-      g.fillStyle = cols[col]; g.beginPath(); g.moveTo(cell * .32, 0); g.lineTo(-cell * .12, -cell * .26); g.lineTo(-cell * .12, cell * .26); g.fill(); g.restore();
-    });
-    // centre
-    const cx = N / 2, h = cell * 1.5;
-    [[0, [-h, -h], [-h, h]], [1, [-h, -h], [h, -h]], [2, [h, -h], [h, h]], [3, [-h, h], [h, h]]].forEach(([col, a, b]) => { g.fillStyle = cols[col]; g.beginPath(); g.moveTo(cx, cx); g.lineTo(cx + a[0], cx + a[1]); g.lineTo(cx + b[0], cx + b[1]); g.fill(); });
-    g.strokeStyle = 'rgba(30,36,80,.55)'; g.strokeRect(cx - h, cx - h, h * 2, h * 2);
-    // frame lines
-    g.strokeStyle = '#1e2456'; g.lineWidth = 12; g.strokeRect(6, 6, N - 12, N - 12);
-    function star(x, y, R, fill, line) {
-      g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? R * .45 : R; g.lineTo(x + Math.cos(a) * rad, y + Math.sin(a) * rad); } g.closePath();
-      g.fillStyle = fill; g.fill(); g.lineWidth = 4; g.strokeStyle = line; g.stroke(); g.lineWidth = 4; g.strokeStyle = 'rgba(30,36,80,.55)';
-    }
-    return cv;
+  // ---------- the board: a lacquered base with raised tiles, courtyards and gold stars ----------
+  function yardTexture(col) {
+    const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+    const gr = g.createLinearGradient(0, 0, N, N); gr.addColorStop(0, shade(col, 18)); gr.addColorStop(1, shade(col, -14));
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    g.save(); g.translate(N / 2, N / 2);
+    for (let i = 0; i < 24; i++) { g.rotate(Math.PI / 12); g.fillStyle = i % 2 ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.08)'; g.beginPath(); g.ellipse(0, -N * .43, N * .035, N * .06, 0, 0, 7); g.fill(); }
+    g.restore();
+    return canvasTex(cv, stage);
   }
-
+  function shade(hex, amt) { const c = new THREE.Color(hex); const h = {}; c.getHSL(h); c.setHSL(h.h, h.s, Math.max(0, Math.min(1, h.l + amt / 100))); return '#' + c.getHexString(); }
   function buildBoard() {
     const T = THREE, sc = stage.scene;
-    const top = new T.MeshStandardMaterial({ map: canvasTex(paintBoard(), stage), roughness: .7, metalness: 0, envMapIntensity: .25 });
-    const wood = new T.MeshStandardMaterial({ color: '#3b1a10', roughness: .45, metalness: .1 });
-    const board = new T.Mesh(new T.BoxGeometry(15, 0.4, 15), [wood, wood, top, wood, wood, wood]);
-    board.receiveShadow = true; sc.add(board);
-    const gold = new T.MeshStandardMaterial({ color: '#e3b33a', metalness: .95, roughness: .22 });
-    [[0, -7.95, 16.6, .9], [0, 7.95, 16.6, .9], [-7.95, 0, .9, 15], [7.95, 0, .9, 15]].forEach(([x, z, w, d]) => {
-      const f = new T.Mesh(new T.BoxGeometry(w, .62, d), wood); f.position.set(x, 0.01, z); f.castShadow = f.receiveShadow = true; sc.add(f);
-      const t = new T.Mesh(new T.BoxGeometry(w + .02, .05, d > 1 ? d + .02 : .12), gold); t.position.set(x, .33, z + (d > 1 ? 0 : (z < 0 ? .38 : -.38))); if (d > 1) { t.scale.set(.13, 1, 1); t.position.x = x + (x < 0 ? .38 : -.38); } sc.add(t);
+    // base: the cream lacquer that shows in the grooves between tiles
+    const base = new T.Mesh(new T.BoxGeometry(15, .3, 15), new T.MeshPhysicalMaterial({ color: '#cdbf9f', roughness: .6, clearcoat: .3 }));
+    base.position.y = .05; base.receiveShadow = true; sc.add(base);
+    makeFrame(stage, 15, 15, .95, .62, .06);
+    // tiles
+    const tiles = [], tile = (r, c, color) => { const p = cellXZ(r, c); tiles.push({ x: p[0], y: TOP - .07, z: p[1], color }); };
+    TRACK.forEach(([r, c], i) => { const st = [0, 13, 26, 39].indexOf(i); tile(r, c, st >= 0 ? cols[st] : '#fffaf0'); });
+    for (let col = 0; col < 4; col++) for (let k = 0; k < 5; k++) { const [r, c] = LANE[col](k); tile(r, c, cols[col]); }
+    makeTiles(stage, tiles, .92, .14, .07);
+    // courtyards: a raised coloured plate, an ivory inset, and four sunken pads
+    const ivory = new T.MeshPhysicalMaterial({ color: '#fff8ea', roughness: .45, clearcoat: .5 });
+    YARD.forEach(([x, z], col) => {
+      const plate = new T.Mesh(new RoundedBox(5.84, .14, 5.84, 3, .3), new T.MeshPhysicalMaterial({ map: yardTexture(cols[col]), roughness: .4, clearcoat: .6, clearcoatRoughness: .2 }));
+      plate.position.set(x, TOP - .07, z); plate.receiveShadow = true; sc.add(plate);
+      const inset = new T.Mesh(new RoundedBox(3.95, .05, 3.95, 3, .35), ivory); inset.position.set(x, TOP + .02, z); inset.receiveShadow = true; sc.add(inset);
+      const padM = new T.MeshPhysicalMaterial({ color: shade(cols[col], -8), roughness: .35, clearcoat: .8 }), rimM = new T.MeshStandardMaterial({ color: '#e3b33a', metalness: .9, roughness: .25 });
+      PAD.forEach(([a, b]) => {
+        const pad = new T.Mesh(new T.CylinderGeometry(.48, .48, .03, 40), padM); pad.position.set(x + a * 1.05, TOP + .05, z + b * 1.05); pad.receiveShadow = true; sc.add(pad);
+        const rim = new T.Mesh(new T.TorusGeometry(.5, .025, 8, 48), rimM); rim.rotation.x = Math.PI / 2; rim.position.set(x + a * 1.05, TOP + .065, z + b * 1.05); sc.add(rim);
+      });
     });
-    // gold studs at the corners
-    [[-7.95, -7.95], [7.95, -7.95], [7.95, 7.95], [-7.95, 7.95]].forEach(([x, z]) => { const s = new T.Mesh(new T.SphereGeometry(.34, 24, 16), gold); s.position.set(x, .36, z); s.castShadow = true; sc.add(s); });
-    // the raised home pyramid
-    const h = 1.5, a = 1.5, pos = [], colArr = [];
+    // gold stars on the safe squares, white stars on the start squares, arrows into each lane
+    const goldM = new T.MeshStandardMaterial({ color: '#f0c23a', metalness: .85, roughness: .25 }), whiteM = new T.MeshPhysicalMaterial({ color: '#ffffff', roughness: .3, clearcoat: 1 });
+    const starG = starGeometry(.3, .035);
+    TRACK.forEach(([r, c], i) => {
+      if (i % 13 !== 8 && i % 13 !== 0) return;
+      const p = cellXZ(r, c), m = new T.Mesh(starG, i % 13 === 8 ? goldM : whiteM); m.position.set(p[0], TOP + .005, p[1]); m.castShadow = true; sc.add(m);
+    });
+    const tri = new T.Shape(); tri.moveTo(.28, 0); tri.lineTo(-.14, -.26); tri.lineTo(-.14, .26); tri.closePath();
+    const triG = new T.ExtrudeGeometry(tri, { depth: .03, bevelEnabled: false }); triG.rotateX(-Math.PI / 2);
+    [[7, 0, 0], [0, 7, 1], [7, 14, 2], [14, 7, 3]].forEach(([r, c, col]) => {
+      const p = cellXZ(r, c), m = new T.Mesh(triG, new T.MeshPhysicalMaterial({ color: cols[col], roughness: .35, clearcoat: .8 }));
+      m.position.set(p[0], TOP + .005, p[1]); m.rotation.y = -[0, Math.PI / 2, Math.PI, -Math.PI / 2][col]; sc.add(m);
+    });
+    // the home pyramid in the middle
+    const a = 1.5, pos = [], colArr = [];
     const faces = [[[-a, -a], [-a, a]], [[a, -a], [-a, -a]], [[a, a], [a, -a]], [[-a, a], [a, a]]];
-    faces.forEach((f, i) => { const c = new T.Color(cols[i]); pos.push(0, TOP + .55, 0, f[0][0], TOP + .01, f[0][1], f[1][0], TOP + .01, f[1][1]); for (let j = 0; j < 3; j++) colArr.push(c.r, c.g, c.b); });
+    faces.forEach((f, i) => { const c = new T.Color(cols[i]); pos.push(0, TOP + .62, 0, f[0][0], TOP - .1, f[0][1], f[1][0], TOP - .1, f[1][1]); for (let j = 0; j < 3; j++) colArr.push(c.r, c.g, c.b); });
     const pg = new T.BufferGeometry(); pg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); pg.setAttribute('color', new T.Float32BufferAttribute(colArr, 3)); pg.computeVertexNormals();
-    const pyr = new T.Mesh(pg, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: .3, clearcoat: .6, transparent: true, opacity: .92 }));
-    pyr.receiveShadow = true; sc.add(pyr); void h;
-    const crown = new T.Mesh(new T.OctahedronGeometry(.22), gold); crown.position.set(0, TOP + .72, 0); sc.add(crown);
-    stage.addIdle(now => { crown.rotation.y = now / 900; crown.position.y = TOP + .74 + Math.sin(now / 600) * .04; });
+    const pyr = new T.Mesh(pg, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: .25, clearcoat: 1, clearcoatRoughness: .1 }));
+    pyr.receiveShadow = true; pyr.castShadow = true; sc.add(pyr);
+    const crown = new T.Mesh(new T.OctahedronGeometry(.24), goldM); crown.position.set(0, TOP + .82, 0); crown.castShadow = true; sc.add(crown);
+    stage.addIdle(now => { crown.rotation.y = now / 900; crown.position.y = TOP + .84 + Math.sin(now / 600) * .04; });
   }
 
   // ---------- pawns ----------
@@ -148,7 +133,7 @@ export function createLudoScene(colors) {
   }
 
   S.init = container => {
-    stage = createStage(container, { size: 17, skyTop: '#33306e', rim: '#ffd27a' });
+    stage = createStage(container, { size: 17, skyTop: '#3a3576', skyMid: '#1a1b45', rim: '#ffd27a', felt: '#1d2a5c' });
     buildBoard();
     dice = createDice(stage, 1, .9);
     stage.onTap = ray => {
