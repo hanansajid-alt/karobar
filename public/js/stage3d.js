@@ -46,7 +46,7 @@ export function createStage(container, opts) {
   table.position.y = -1.0; table.receiveShadow = !low; scene.add(table);
 
   const cam = new THREE.PerspectiveCamera(36, 1, 0.5, 200);
-  const view = { az: 0, el: 1.0, dist: 30, tx: 0, ty: 0, tz: 0, size: opts.size || 16, goal: null, user: 1 };
+  const view = { az: 0, el: 1.0, dist: 30, tx: 0, ty: 0, tz: 0, size: opts.size || 16, goal: null, user: 1, fz: 1 };
   function fitDist() {
     const a = cam.aspect, v = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const half = view.size / 2 * 1.08;
@@ -55,7 +55,7 @@ export function createStage(container, opts) {
     return Math.max(needV, needH) * (a < 0.75 ? 0.98 : 1);
   }
   function placeCam() {
-    const d = view.dist * view.user;
+    const d = view.dist * view.user * view.fz;
     cam.position.set(view.tx + Math.sin(view.az) * Math.cos(view.el) * d, view.ty + Math.sin(view.el) * d, view.tz + Math.cos(view.az) * Math.cos(view.el) * d);
     cam.lookAt(view.tx, view.ty, view.tz + (cam.aspect < 0.8 ? 0.6 : 0.3));
   }
@@ -81,10 +81,11 @@ export function createStage(container, opts) {
     }
     if (ticks.length) { isDirty = true; ticks.forEach(f => f(now)); }
     // gentle idle animations (tongues, sparkles) only need ~15 frames a second
-    if (idle.length && now - lastIdle > 66) { lastIdle = now; isDirty = true; idle.forEach(f => f(now)); }
+    if (idle.length && now - lastIdle > 33) { lastIdle = now; isDirty = true; idle.forEach(f => f(now)); }
     if (view.goal) {
       const g = view.goal; let moved = false;
-      ['az', 'tx', 'tz', 'el'].forEach(k => { if (g[k] === undefined) return; const d = g[k] - view[k]; if (Math.abs(d) > 1e-3) { view[k] += d * 0.12; moved = true; } else view[k] = g[k]; });
+      const sp = g.k || 0.12;
+      ['az', 'tx', 'tz', 'el', 'fz'].forEach(k => { if (g[k] === undefined) return; const d = g[k] - view[k]; if (Math.abs(d) > 1e-3) { view[k] += d * sp; moved = true; } else view[k] = g[k]; });
       if (!moved) view.goal = null; placeCam(); isDirty = true;
     }
     if (!isDirty) return;
@@ -143,7 +144,14 @@ export function createStage(container, opts) {
   }
 
   const stage = { THREE, renderer, scene, cam, view, low, resize, dirty, anim, addTick, addIdle, confetti, sparkle, placeCam, onTap: null };
-  stage.setView = (g) => { view.goal = Object.assign({}, g); dirty(); };
+  stage.setView = (g) => { view.goal = Object.assign({}, view.goal || {}, g); dirty(); };
+  // the camera moves in on the dice and the moving piece, then pulls back (can be switched off in the menu)
+  stage.follow = (() => { try { return localStorage.getItem('da-follow') !== '0'; } catch (e) { return true; } })();
+  stage.setFollow = v => { stage.follow = !!v; try { localStorage.setItem('da-follow', v ? '1' : '0'); } catch (e) { } if (!v) stage.overview(); };
+  let backT = 0;
+  stage.focus = (x, z, fz, k) => { clearTimeout(backT); if (!stage.follow) return; view.goal = { tx: x, tz: z, fz: fz || 0.6, k: k || 0.1 }; dirty(); };
+  stage.overview = () => { clearTimeout(backT); view.goal = { tx: 0, tz: 0, fz: 1, k: 0.07 }; dirty(); };
+  stage.overviewSoon = (ms) => { clearTimeout(backT); backT = setTimeout(stage.overview, ms || 900); };
   stage.resetZoom = () => { view.user = 1; placeCam(); dirty(); };
   resize(); requestAnimationFrame(frame);
   return stage;

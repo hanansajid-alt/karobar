@@ -165,8 +165,10 @@ export function createLudoScene(colors) {
     const me = mine.length === 1 ? st.pl[mine[0]].color : 3;
     stage.view.az = (3 - me) * Math.PI / 2; stage.resetZoom(); stage.placeCam(); stage.dirty();
   };
-  S.resetView = () => { if (st0) { const me = mine.length === 1 ? st0.pl[mine[0]].color : 3; stage.setView({ az: (3 - me) * Math.PI / 2 }); } stage.resetZoom(); };
-  S.sync = st => { st0 = st; resetBob(); place(st); highlight(st); };
+  S.resetView = () => { stage.overview(); if (st0) { const me = mine.length === 1 ? st0.pl[mine[0]].color : 3; stage.setView({ az: (3 - me) * Math.PI / 2 }); } stage.resetZoom(); };
+  S.sync = st => { st0 = st; resetBob(); place(st); highlight(st); stage.overviewSoon(st.phase === 'move' ? 1600 : 900); };
+  S.setFollow = v => stage.setFollow(v);
+  S.follow = () => stage.follow;
   S.turn = () => { };
   S.fast = e => { if (e.k === 'roll') dice.hide(); };
   S.play = async (e, st, fx) => {
@@ -176,7 +178,10 @@ export function createLudoScene(colors) {
       lastRoller = e.p;
       const y = YARD[pl.color], from = new THREE.Vector3(y[0] * .9, 0, y[1] * .9), to = new THREE.Vector3(-y[0] * .3, 0, -y[1] * .3);
       fx.sound.dice();
+      stage.focus((from.x + to.x) / 2, (from.z + to.z) / 2, .7);
       await dice.roll([e.v], { floor: TOP, bounds: { minX: -7.1, maxX: 7.1, minZ: -7.1, maxZ: 7.1 }, from, to });
+      const dp = dice.meshes[0].position; stage.focus(dp.x, dp.z, .48, .16);
+      await new Promise(r => setTimeout(r, 380));
       if (e.v === 6) fx.banner('Six!', 700);
       return;
     }
@@ -185,8 +190,10 @@ export function createLudoScene(colors) {
       const m = pawns[e.p][e.t]; if (!m) return;
       m.scale.setScalar(1);
       const color = pl.color;
+      stage.focus(m.position.x, m.position.z, .58, .12);
       for (let j = 0; j < e.path.length; j++) {
         const t = e.path[j], s = spot(color, t, e.t);
+        stage.focus(s.x, s.z, .58, .14);
         fx.sound.hop(j);
         await hop(m, null, { x: s.x, z: s.z }, e.path.length === 1 && e.from < 0 ? 1.1 : .55);
       }
@@ -195,6 +202,7 @@ export function createLudoScene(colors) {
     }
     if (e.k === 'cap') {
       fx.sound.capture(); fx.banner('Captured!', 900);
+      stage.focus(0, 0, .9, .1);
       await Promise.all(e.caps.map(c => {
         const m = pawns[c.p] && pawns[c.p][c.t]; if (!m) return null;
         const p0 = m.position.clone(), s = spot(st.pl[c.p].color, -1, c.t);
@@ -202,8 +210,9 @@ export function createLudoScene(colors) {
       }));
       return;
     }
+    if (e.k === 'finish') { stage.focus(HOMEP[pl.color][0], HOMEP[pl.color][1], .5); }
     if (e.k === 'finish') { stage.confetti(new THREE.Vector3(HOMEP[pl.color][0], TOP, HOMEP[pl.color][1]), .6); fx.banner(pl.n + ' is home!', 1500); await new Promise(r => setTimeout(r, 900)); return; }
-    if (e.k === 'win') { stage.confetti(new THREE.Vector3(0, TOP, 0), 1.6); return; }
+    if (e.k === 'win') { stage.overview(); stage.confetti(new THREE.Vector3(0, TOP, 0), 1.6); return; }
     if (e.k === 'nomove') { fx.banner('No moves', 800); await new Promise(r => setTimeout(r, 650)); return; }
     if (e.k === 'leave' || e.k === 'set') { place(st); return; }
   };
