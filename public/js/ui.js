@@ -586,7 +586,7 @@
   window.addEventListener('popstate', function () {
     if (!inGame()) return;
     armBack();
-    confirmBox('Leave this game?', G.mode === 'online' ? 'If you leave, you have 2 minutes to come back with the same link before you lose your place.' : 'This game will end.', leave);
+    confirmBox('Leave this game?', G.mode === 'online' ? 'You will be out of the game and your property goes back to the bank.' : 'This game will end.', leave);
   });
   window.addEventListener('beforeunload', function (e) { if (inGame()) { e.preventDefault(); e.returnValue = ''; } });
   function btn(label, fn, cls, dis) { return { label: label, fn: fn, cls: cls, dis: dis }; }
@@ -856,8 +856,7 @@
   function leave() {
     clearTimeout(G.botTimer);
     if (K.Voice.on) K.Voice.leave();
-    var over = G.st && G.st.phase === 'over';
-    if (G.mode === 'online') leaveRoom(!over);
+    if (G.mode === 'online') leaveRoom(false);
     G.mode = null; G.st = null; G.queue = []; G.animating = false;
     renderRejoin();
     Scene.clearBoard(); Scene.setActive(-1); Scene.setSpin(true);
@@ -876,7 +875,7 @@
       '<p><b>Speed die:</b> numbers add to your move. Rickshaw: move, then ride on to the next unowned property. Bus: pick one die or both. Triples: go anywhere.</p>' +
       '<p><b>Trading:</b> on your turn, use Trade to swap property, cash and jail cards.</p>' +
       '<p><b>End turn:</b> after you move you can always end your turn without buying. The property stays with the bank.</p>' +
-      '<p><b>Lost connection?</b> In online games you have 2 minutes to come back: open the game again and you return to your seat. If it is your turn, the others wait for you. After 2 minutes you are out and your property goes back to the bank.</p>' +
+      '<p><b>Lost connection?</b> In online games, if your internet drops or you close the app by mistake, you have 2 minutes to come back: open the game again and you return to your seat. If it is your turn, the others wait for you. After 2 minutes you are out and your property goes back to the bank. Pressing Leave takes you out of the game straight away.</p>' +
       '<p><b>Voice chat:</b> in online games use the Mic button to talk and the Speaker button to hear others. Each one turns on and off by itself. A player\u2019s card glows green while they talk.</p>' +
       '<p><b>Controls:</b> drag to rotate the board, scroll to zoom, click any square for its card.</p>';
     modal('How to play', body, []);
@@ -896,7 +895,7 @@
     try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(function () { }); } catch (e) { }
   }
   $('sndBtn').onclick = function () { Snd.toggle(); renderTop(); };
-  $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'You have 2 minutes to come back with the same link. After that you are out and your property goes back to the bank.' : 'You will go back to the lobby.', leave); };
+  $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'You will be out of the game and your property goes back to the bank. (If you only lose connection or close the app by mistake, you have 2 minutes to come back.)' : 'You will go back to the lobby.', leave); };
   $('rejoinBtn').onclick = function () { var a = activeGame(); if (a && G.sock) { lobErr(''); showTab('online'); joinRoom(a.code, false); } };
   $('rejoinForget').onclick = function () { setActive(null); renderRejoin(); };
   // ----- small-screen menu and chat sheet -----

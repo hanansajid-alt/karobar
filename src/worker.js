@@ -212,7 +212,7 @@ export class Room extends DurableObject {
         let seat = seatOf();
         if (!seat && r.st) {
           // someone coming back from another device: let them take over their own disconnected seat
-          const open = r.seats.map((s, i) => ({ s, i })).filter(x => !x.s.bot && !r.st.pl[x.i].out && this.sockets(x.s.pid).length === 0);
+          const open = r.seats.map((s, i) => ({ s, i })).filter(x => !x.s.bot && !x.s.left && !r.st.pl[x.i].out && this.sockets(x.s.pid).length === 0);
           const claim = d && typeof d.claim === 'number' ? open.find(x => x.i === d.claim) : null;
           if (claim) { claim.s.pid = pid; r.st.pl[claim.i].cid = pid; seat = claim.s; }
           else if (open.length) return ws.send(JSON.stringify({ e: 'ack', id: m.id, d: { ok: false, err: 'pick', seats: open.map(x => ({ i: x.i, name: x.s.name, token: x.s.token })) } }));
@@ -313,7 +313,19 @@ export class Room extends DurableObject {
         if (!seat.bot && r.st.pl[i] && r.st.pl[i].bot) { r.st.pl[i].bot = false; await this.sendState(); }
         return;
       }
-      case 'leave': { att.joined = false; ws.serializeAttachment(att); try { ws.close(1000, 'left'); } catch (x) { } await this.left(pid); return; }
+      case 'leave': {
+        // leaving on purpose: out of the game straight away (only accidental drops get the 2 minutes)
+        att.joined = false; ws.serializeAttachment(att);
+        const st = r && r.st, i = r ? r.seats.findIndex(s => s.pid === pid) : -1;
+        if (st && i >= 0 && st.phase !== 'over' && st.pl[i] && !st.pl[i].out) {
+          E.forfeit(st, i, r.seats[i].name + ' left the game. Their property goes back to the bank.');
+          r.seats[i].offSince = 0; r.seats[i].left = true;
+        }
+        try { ws.close(1000, 'left'); } catch (x) { }
+        this.closing = ws;
+        try { await this.leftInner(pid, ws); } finally { this.closing = null; }
+        return;
+      }
     }
   }
 
