@@ -101,7 +101,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
   .game h2{font-size:26px}.game p{font-size:14px;margin-bottom:10px}
   .word{-webkit-text-stroke:1.5px #0d1130;text-shadow:2px 2px 0 var(--pink),4px 4px 0 var(--teal),6px 6px 0 #0d1130}
 }
-@media(max-width:420px){.me b{display:none}.jhalar{margin:0 12px}}
+@media(max-width:520px){.me b{display:none}.me #nameBtn{display:none}.jhalar{margin:0 12px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -131,7 +131,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 <section id="home" class="hide">
   <div class="top">
     <span class="mini" aria-hidden="true"></span>
-    <div class="me"><span id="meAv"></span><b id="meName"></b><button class="ghost" id="nameBtn">Change name</button><button class="ghost" id="outBtn">Sign out</button></div>
+    <div class="me"><span id="meAv"></span><b id="meName"></b><button class="hide" id="adminBtn">Admin panel</button><button class="ghost" id="nameBtn">Change name</button><button class="ghost" id="outBtn">Sign out</button></div>
   </div>
   <div class="sign"><div class="word">Desi Adda</div><small>Pick a game, make a room, send the code to your friends.</small></div>
   <div class="jhalar" aria-hidden="true"></div>
@@ -180,7 +180,6 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
   <p class="stats" id="stats"></p>
   <div class="foot">
     <button class="ghost hide" id="installBtn">Install the app</button>
-    <button class="ghost hide" id="adminBtn">Admin panel</button>
   </div>
   <p class="stats"><a href="/privacy" style="color:var(--soft)">Privacy</a> &nbsp; <a href="/terms" style="color:var(--soft)">Terms</a></p>
 </section>
