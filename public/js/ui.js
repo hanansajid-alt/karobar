@@ -7,16 +7,8 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   // this tab's player id (kept across reloads of the same tab so you can rejoin a game)
-  // this device's player id: kept even after closing the app, so a dropped player gets their own seat back
-  var myCid = (function () {
-    function mk() { return 'p' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6); }
-    try {
-      var c = localStorage.getItem('kb-pid2') || sessionStorage.getItem('kb-pid');
-      if (!c) c = mk();
-      localStorage.setItem('kb-pid2', c);
-      return c;
-    } catch (e) { return mk(); }
-  })();
+  // this player's id = their Desi Adda account (set once the sign-in check is done)
+  var myCid = null;
   // the online game this device is part of, so it can rejoin after a crash, a Back press or closing the app
   function activeGame() { try { var a = JSON.parse(localStorage.getItem('kb-active') || 'null'); return a && Date.now() - a.at < 6 * 3600 * 1000 ? a : null; } catch (e) { return null; } }
   function setActive(code) { try { if (code) localStorage.setItem('kb-active', JSON.stringify({ code: code, at: Date.now() })); else localStorage.removeItem('kb-active'); } catch (e) { } }
@@ -131,7 +123,7 @@
       sock.emit('hello', { pid: myCid }, function () {
         $('srvNote').textContent = 'Connected to the game server.';
         var act = activeGame();
-        var back = G.roomCode || (function () { try { return sessionStorage.getItem('kb-room'); } catch (e) { return null; } })() || (act && act.code);
+        var back = G.roomCode || G.watch || (function () { try { return sessionStorage.getItem('kb-room'); } catch (e) { return null; } })() || (act && act.code);
         if (back) joinRoom(back, true);
       });
     });
@@ -169,14 +161,15 @@
     });
     K.Voice.attach(sock, myCid);
     sock.on('chatlog', function (list) { (list || []).forEach(chatLine); });
-    sock.on('kicked', function () { G.room = null; G.roomCode = null; setActive(null); try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
+    sock.on('closed', function (d) { setActive(null); if (G.st) leave(); else { G.room = null; G.roomCode = null; renderRoom(); } lobErr((d && d.text) || 'This room was closed.'); });
+    sock.on('kicked', function () { if (G.st && G.st.phase !== 'over') { setActive(null); leave(); } G.room = null; G.roomCode = null; setActive(null); try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
   }
   function myName() { var n = $('oName').value.trim(); if (n) saveName(n); return n; }
   $('createBtn').onclick = function () {
     Snd.unlock();
     var nm = myName(); if (!nm) { $('oName').focus(); return lobErr('Type your name first.'); }
     lobErr('');
-    G.sock.emit('create', { name: nm, token: +$('oTok').value, settings: readSettings() }, function (r) { if (!r.ok) return lobErr(r.err); roomJoined(r.code); });
+    G.sock.emit('create', { game: 'tycoon', name: nm, token: +$('oTok').value, settings: readSettings() }, function (r) { if (!r.ok) return lobErr(r.err); roomJoined(r.code); });
   };
   $('joinBtn').onclick = function () {
     Snd.unlock();
@@ -186,10 +179,12 @@
     joinRoom(c, false);
   };
   function joinRoom(c, quiet, claim) {
-    var msg = { code: c, name: myName() || 'Player', token: +$('oTok').value };
+    var msg = { game: 'tycoon', code: c, name: myName() || 'Player', token: +$('oTok').value };
+    if (G.watch === c) msg.spectate = true;
     if (typeof claim === 'number') msg.claim = claim;
     G.sock.emit('join', msg, function (r) {
       if (!r.ok && r.err === 'pick' && Array.isArray(r.seats)) { pickSeat(c, r.seats); return; }
+      if (!r.ok && r.wrongGame && r.page) { location.href = r.page + '#' + c; return; }
       if (!r.ok) {
         if (!quiet) lobErr(r.err);
         else if (activeGame() && activeGame().code === c) lobErr('Your last game (room ' + c + ') has ended or you were out of time to rejoin.');
@@ -896,6 +891,31 @@
   }
   $('sndBtn').onclick = function () { Snd.toggle(); renderTop(); };
   $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'You will be out of the game and your property goes back to the bank. (If you only lose connection or close the app by mistake, you have 2 minutes to come back.)' : 'You will go back to the lobby.', leave); };
+  $('hubBtn').onclick = function () { if (G.st && G.st.phase !== 'over' && G.mode === 'online') confirmBox('Leave this game?', 'You will be out of the game and your property goes back to the bank.', function () { leave(); location.href = '/'; }); else location.href = '/'; };
+  // ----- admin tools -----
+  $('adminBtn').onclick = function () {
+    if (G.mode !== 'online' || !G.sock || !G.roomCode) return toast('Admin tools work in online rooms.');
+    var st = G.st, seats = (G.room && G.room.seats) || [];
+    var opts = seats.map(function (s, i) { return '<option value="' + i + '">' + esc(s.name) + (s.bot ? ' (bot)' : '') + '</option>'; }).join('');
+    var dsel = function (id) { var o = ''; for (var v = 1; v <= 6; v++) o += '<option>' + v + '</option>'; return '<select id="' + id + '">' + o + '</select>'; };
+    var body = '<p style="margin-top:0">Room ' + esc(G.roomCode) + '. Everything here takes effect at once.</p>' +
+      '<div class="lbl">Player</div><select id="adSeat" style="width:100%">' + opts + '</select>' +
+      '<div class="lbl">Their next roll</div><div class="row">' + dsel('adD1') + dsel('adD2') + '<button class="alt" data-ad="dice">Set roll</button></div>' +
+      '<div class="lbl">Money</div><div class="row"><input id="adAmt" type="number" value="500" style="width:120px"><button class="alt" data-ad="cash">Give</button><button class="alt" data-ad="take">Take</button></div>' +
+      '<div class="lbl">Turn</div><div class="row"><button class="alt" data-ad="auto">Play this move for them</button><button class="alt" data-ad="bot">Bot on/off for player</button></div>' +
+      '<div class="lbl">Room</div><div class="row"><button class="alt" data-ad="host">Make host</button><button class="alt" data-ad="kick">Remove player</button><button class="alt" data-ad="end">End game</button><button class="red" data-ad="close">Close room</button></div>' +
+      '<div class="lbl">Message to everyone</div><div class="row"><input id="adSay" maxlength="160" style="flex:1" placeholder="Type a message"><button class="alt" data-ad="say">Send</button></div>';
+    modal('Admin tools', body, [{ label: 'Done', fn: closeModal }]);
+    $('modals').querySelector('.mbody').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-ad]'); if (!b) return;
+      var op = b.dataset.ad, seat = +$('adSeat').value, m = { op: op, seat: seat };
+      if (op === 'dice') m.v = [+$('adD1').value, +$('adD2').value];
+      if (op === 'cash' || op === 'take') { m.op = 'cash'; m.amt = (+$('adAmt').value || 0) * (op === 'take' ? -1 : 1); }
+      if (op === 'say') m.text = $('adSay').value;
+      if (op === 'close' && !confirm('Close this room for everyone?')) return;
+      G.sock.emit('admin', m, function (r) { toast(r && r.ok ? 'Done.' : (r && r.err) || 'That didn\u2019t work.'); });
+    });
+  };
   $('rejoinBtn').onclick = function () { var a = activeGame(); if (a && G.sock) { lobErr(''); showTab('online'); joinRoom(a.code, false); } };
   $('rejoinForget').onclick = function () { setActive(null); renderRejoin(); };
   // ----- small-screen menu and chat sheet -----
@@ -958,7 +978,15 @@
     if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('oCode').value = hashCode; try { if (!sessionStorage.getItem('kb-room')) lobErr('You were invited to room ' + hashCode + '. Type your name and press Join.'); } catch (e) { } }
     showTab(/^https?:$/.test(location.protocol) ? 'online' : 'local');
     renderRejoin();
-    connect();
+    K.Adda.gate().then(function (u) {
+      if (!u) { lobErr('You are offline. Connect to the internet to play online.'); return; }
+      G.user = u; myCid = u.id; $('oName').value = u.name;
+      $('oAcct').innerHTML = K.Adda.avatar(u.name, u.pic, '#0e5f41', 36) + '<span>' + esc(u.name) + '</span>';
+      if (u.admin) $('adminBtn').classList.remove('hide');
+      connect();
+      var w = new URLSearchParams(location.search).get('watch');
+      if (w && u.admin) G.watch = w.toUpperCase();
+    });
     var stage = $('stage');
     var go = function () {
       try {

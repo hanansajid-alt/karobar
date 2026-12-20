@@ -35,6 +35,11 @@
     jail: function () { tone(330, 0.25, 'sawtooth', 0.06, 110); },
     card: function () { tone(660, 0.1, 'triangle', 0.08, 990); },
     win: function () { [523, 659, 784, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, 0.3, 'triangle', 0.1); }, i * 140); }); },
-    turn: function () { tone(740, 0.08, 'sine', 0.06); }
+    turn: function () { tone(740, 0.08, 'sine', 0.06); },
+    hop: function (i) { tone(440 + (i || 0) % 6 * 40, 0.07, 'triangle', 0.06); },
+    capture: function () { tone(880, 0.35, 'sawtooth', 0.05, 110); noise(0.25, 0.25); },
+    climb: function () { [392, 494, 587, 698, 784].forEach(function (f, i) { setTimeout(function () { tone(f, 0.1, 'triangle', 0.06); }, i * 70); }); },
+    hiss: function () { noise(0.7, 0.35); tone(300, 0.6, 'sine', 0.04, 90); },
+    home: function () { [784, 988, 1175].forEach(function (f, i) { setTimeout(function () { tone(f, 0.18, 'sine', 0.07); }, i * 90); }); }
   };
 })();

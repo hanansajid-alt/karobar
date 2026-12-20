@@ -660,8 +660,16 @@
   function ok() { return { ok: true }; }
   function err(m) { return { ok: false, err: m }; }
 
+  // admin tools
+  function adminEnd(st, why) { if (st.phase === 'over') return false; endByWorth(st, why || 'The admin ended the game.'); return true; }
+  function adminCash(st, p, amt) {
+    var pl = st.pl[p]; amt = Math.round(+amt || 0); if (!pl || pl.out || st.phase === 'over' || !amt) return false;
+    pl.cash = Math.max(0, pl.cash + Math.max(-1000000, Math.min(1000000, amt)));
+    ev(st, { k: 'msg' }, name(st, p) + (amt > 0 ? ' received ' + K.fmt(amt) : ' lost ' + K.fmt(-amt)) + ' from the admin.');
+    checkWin(st); return true;
+  }
   K.Engine = {
-    newGame: newGame, apply: apply, forfeit: forfeit, actor: actor, rentFor: rentFor, netWorth: netWorth, liquidValue: liquidValue,
+    adminEnd: adminEnd, adminCash: adminCash, newGame: newGame, apply: apply, forfeit: forfeit, actor: actor, rentFor: rentFor, netWorth: netWorth, liquidValue: liquidValue,
     owner: owner, ownsGroup: ownsGroup, propsOf: propsOf, canBuild: canBuild, canSell: canSell,
     canMortgage: canMortgage, canUnmortgage: canUnmortgage, unmortgageCost: unmortgageCost,
     housesBuilt: housesBuilt, groupHasBuildings: groupHasBuildings, countType: countType, SPEED: SPEED

@@ -3,8 +3,11 @@
   "name": "karobar",
   "main": "src/worker.js",
   "compatibility_date": "2025-09-01",
-  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/api/*", "/healthz"] },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/ws", "/api/*", "/auth/*", "/healthz"] },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "ACCOUNTS", "class_name": "Accounts" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Accounts"] }],
+  // GOOGLE_CLIENT_ID: the public "Sign in with Google" client id (empty = guests may play with just a name).
+  // ADMIN_EMAIL_HASHES: SHA-256 of the admin's Google email (so the email itself isn't in this public repo).
+  "vars": { "GOOGLE_CLIENT_ID": "", "ADMIN_EMAIL_HASHES": "98340854284e7f209c6f2e1810ecc44e8f09d9a2075101b40ba3c3d5fce461ee" },
   "observability": { "enabled": true }
 }

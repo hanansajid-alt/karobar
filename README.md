@@ -1,22 +1,31 @@
-# Desi Tycoon — Pakistan Edition
+# Desi Adda
 
-An online 3D property-trading board game for 2–6 players, with a Pakistan theme. It runs in Chrome, Safari, Edge or Firefox on Mac and Windows. One server runs every game, so it doesn't matter whose laptop goes to sleep.
+A small online games hub for friends: **Ludo**, **Saanp Seedhi** (snakes and ladders) and **Desi Tycoon** (a Pakistan-themed property-trading game), all in 3D, with voice chat. It runs in any modern browser on phones, tablets and computers, and can be installed as an app.
 
-- Roll dice that bounce and tumble, then buy streets from Qissa Khwani to Clifton.
-- Build houses and hotels, trade, auction, mortgage, and bankrupt your friends.
-- Choose Classic, Tycoon, Land Baron or Architect mode. Add the speed die, house rules or a round limit if you like.
-- Bots fill empty seats. If someone drops out, a bot plays for them until they come back.
+- Sign in with Google (or play as a guest while sign-in isn't set up). Your name, photo and wins follow you.
+- Create a room, send the code or link, add computer players, and play. Each game has many rule options.
+- Mic and speaker buttons in every game. If your connection drops, you have 2 minutes to come back to your seat.
+- An admin account can watch or close any room, message players, set dice, move pieces, give money, and block players.
 
 ## Play
 
-Open **https://karobar.hanansajid038.workers.dev** and choose **Play online**. Type your name and click **Create a room**, then send the invite link to your friends. When everyone has joined, start the game.
+Open **https://karobar.hanansajid038.workers.dev**.
+
+## Set up Google sign-in
+
+1. In Google Cloud Console, create an OAuth client of type **Web application**.
+2. Add `https://<your-worker>.workers.dev` under **Authorized JavaScript origins**.
+3. Put the client ID in `wrangler.jsonc` as `GOOGLE_CLIENT_ID` and push. Guests are turned off once it is set (set `ALLOW_GUESTS` to `"1"` to keep them).
+
+The admin is whoever signs in with the Google account whose email's SHA-256 is listed in `ADMIN_EMAIL_HASHES`. Admins can make other players admins from the admin panel.
 
 ## Run it yourself
 
 ```
-npm install
-npm start          # http://localhost:3000
+npx wrangler dev   # http://localhost:8787
 ```
+
+(`server.js` is an older Node.js server that only runs Desi Tycoon, without accounts.)
 
 ## Deploy free on Cloudflare (recommended, no card, never sleeps)
 
