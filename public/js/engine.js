@@ -625,6 +625,28 @@
     }
     return err('Unknown action.');
   }
+  // A player leaves mid-game (for example, didn't reconnect in time): property goes back to the bank,
+  // and anything waiting on them (their turn, a bid, a trade) moves on.
+  function forfeit(st, p, why) {
+    var pl = st.pl[p];
+    if (!pl || pl.out || st.phase === 'over') return false;
+    if (st.phase === 'trade' && (st.pend.from === p || st.pend.to === p)) {
+      ev(st, { k: 'trade', a: st.pend.from, b: st.pend.to, ok: 0 }, 'The trade offer is cancelled.');
+      st.phase = st.pend.back; st.pend = null;
+    }
+    var inAuction = st.phase === 'auction';
+    if (inAuction) {
+      var a = st.pend;
+      if (a.out.indexOf(p) < 0) a.out.push(p);
+      if (a.lead === p) { a.lead = -1; a.hi = 0; }
+    }
+    ev(st, { k: 'msg' }, why || (name(st, p) + ' left the game.'));
+    bankrupt(st, p, -1);
+    if (inAuction) { if (st.pend.cur === p || st.pend.order.every(function (q) { return st.pl[q].out || st.pend.out.indexOf(q) >= 0 || q === st.pend.lead; })) auctionStep(st); }
+    else if (st.turn === p) { st.pend = null; nextTurn(st); return true; }
+    checkWin(st);
+    return true;
+  }
   function leaveJailAndMove(st, p) {
     var pl = st.pl[p];
     pl.jail = 0; pl.jt = 0;
@@ -639,7 +661,7 @@
   function err(m) { return { ok: false, err: m }; }
 
   K.Engine = {
-    newGame: newGame, apply: apply, actor: actor, rentFor: rentFor, netWorth: netWorth, liquidValue: liquidValue,
+    newGame: newGame, apply: apply, forfeit: forfeit, actor: actor, rentFor: rentFor, netWorth: netWorth, liquidValue: liquidValue,
     owner: owner, ownsGroup: ownsGroup, propsOf: propsOf, canBuild: canBuild, canSell: canSell,
     canMortgage: canMortgage, canUnmortgage: canUnmortgage, unmortgageCost: unmortgageCost,
     housesBuilt: housesBuilt, groupHasBuildings: groupHasBuildings, countType: countType, SPEED: SPEED

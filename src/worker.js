@@ -8,7 +8,7 @@ import { DurableObject } from 'cloudflare:workers';
 
 const K = globalThis.K, E = K.Engine, AI = K.AI;
 const BOT_NAMES = ['Ali', 'Sana', 'Bilal', 'Hira', 'Zain', 'Ayesha'];
-const AWAY_MS = 45000;
+const GRACE_MS = 120000; // a player who drops out has 2 minutes to come back
 const IDLE_ROOM_MS = 1000 * 60 * 60 * 24 * 3; // forget rooms nobody has touched for 3 days
 
 function makeCode() { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(5)); for (const x of r) s += a[x % a.length]; return s; }
@@ -42,6 +42,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.room = null;
     this.alarmAt = 0;
+    this.grace = +(env && env.GRACE_MS) || GRACE_MS;
     // answer keep-alive pings without waking the room up
     try { ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); } catch (e) { }
     ctx.blockConcurrencyWhile(async () => { try { this.room = (await ctx.storage.get('room')) || null; } catch (e) { console.error('load failed', e && e.message); this.room = null; } });
@@ -61,7 +62,8 @@ export class Room extends DurableObject {
     try { await this.ctx.storage.setAlarm(when); } catch (e) { console.error('alarm failed:', e && e.message); this.alarmAt = 0; }
   }
   humansOnline() { return this.room.seats.some(s => !s.bot && this.sockets(s.pid).length > 0); }
-  sockets(pid) { return pid ? this.ctx.getWebSockets(pid) : this.ctx.getWebSockets(); }
+  // open connections (a connection that is closing right now no longer counts)
+  sockets(pid) { const l = pid ? this.ctx.getWebSockets(pid) : this.ctx.getWebSockets(); return this.closing ? l.filter(w => w !== this.closing) : l; }
   online(seat) { return seat.bot || this.sockets(seat.pid).length > 0; }
   send(ws, e, d) { try { ws.send(JSON.stringify({ e, d })); } catch (x) { } }
   broadcast(e, d) { const msg = JSON.stringify({ e, d }); for (const ws of this.sockets()) { const a = ws.deserializeAttachment() || {}; if (a.joined) try { ws.send(msg); } catch (x) { } } }
@@ -82,10 +84,15 @@ export class Room extends DurableObject {
   }
   broadcastVoice() { this.broadcast('voice', this.voiceList()); }
   away() { return this.room.seats.map(s => !s.bot && this.sockets(s.pid).length === 0); }
+  // milliseconds left for each disconnected player to rejoin (0 = connected, a bot, or already out)
+  awayLeft() {
+    const r = this.room, now = Date.now();
+    return r.seats.map((s, i) => (!s.bot && s.offSince && this.sockets(s.pid).length === 0 && r.st && r.st.pl[i] && !r.st.pl[i].out) ? Math.max(0, s.offSince + this.grace - now) : 0);
+  }
   async sendState() {
     const r = this.room; if (!r.st) return;
     r.stateAt = Date.now();
-    this.broadcast('state', { st: r.st, away: this.away(), gid: r.gid });
+    this.broadcast('state', { st: r.st, away: this.away(), awayLeft: this.awayLeft(), gid: r.gid });
     await this.save();
     await this.schedule();
   }
@@ -96,21 +103,41 @@ export class Room extends DurableObject {
   }
 
   // ---------- automatic play via alarms ----------
-  isAway(seat) { return !seat.bot && this.sockets(seat.pid).length === 0 && Date.now() - (seat.lastSeen || 0) > AWAY_MS; }
-  // Decide when the server should next act on its own: a bot's move, or standing in for a player who left.
+  // When should the server next act by itself? A bot's move, or removing a player whose 2 minutes ran out.
   // Nothing happens while nobody is connected, so empty rooms cost nothing.
   autoDue() {
     const r = this.room, st = r && r.st;
     if (!st || st.phase === 'over' || !this.humansOnline()) return null;
-    const a = E.actor(st); if (a < 0) return null;
-    const seat = r.seats[a];
-    if (st.pl[a].bot || this.isAway(seat)) {
+    let due = null;
+    r.seats.forEach((s, i) => {
+      if (s.bot || !s.offSince || st.pl[i].out || this.sockets(s.pid).length) return;
+      const t = s.offSince + this.grace;
+      if (due === null || t < due) due = t;
+    });
+    const a = E.actor(st);
+    if (a >= 0 && st.pl[a].bot) {
       const humans = r.seats.filter(s => !s.bot && this.sockets(s.pid).length > 0);
       const allIdle = humans.every(s => (s.idle || 0) >= st.eid);
-      return allIdle ? Math.max(Date.now() + 50, (r.stateAt || 0) + 650) : (r.stateAt || Date.now()) + 15000;
+      const t = allIdle ? Math.max(Date.now() + 50, (r.stateAt || 0) + 650) : (r.stateAt || Date.now()) + 15000;
+      if (due === null || t < due) due = t;
     }
-    if (this.sockets(seat.pid).length === 0) return (seat.lastSeen || Date.now()) + AWAY_MS + 1000;
-    return null;
+    return due;
+  }
+  // do whatever is due now
+  async tick() {
+    const r = this.room, st = r && r.st;
+    if (!st || st.phase === 'over' || !this.humansOnline()) return;
+    const now = Date.now();
+    let changed = false;
+    r.seats.forEach((s, i) => {
+      if (s.bot || !s.offSince || st.pl[i].out || this.sockets(s.pid).length) return;
+      if (now >= s.offSince + this.grace) {
+        changed = E.forfeit(st, i, s.name + ' didn\u2019t come back within 2 minutes and leaves the game. Their property goes back to the bank.') || changed;
+      }
+    });
+    if (changed) { await this.sendState(); return; }
+    const due = this.autoDue();
+    if (due && due <= now + 100) { const a = E.actor(st); if (a >= 0 && st.pl[a].bot) return this.autoAct(); }
   }
   async schedule() {
     if (!this.room) return;
@@ -121,15 +148,14 @@ export class Room extends DurableObject {
     this.alarmAt = 0;
     const r = this.room; if (!r) return;
     if (Date.now() - (r.lastActivity || 0) > IDLE_ROOM_MS && this.sockets().length === 0) { try { await this.ctx.storage.deleteAll(); } catch (e) { } this.room = null; return; }
-    const due = this.autoDue();
-    if (due && due <= Date.now() + 100) return this.autoAct();
+    await this.tick();
     return this.schedule();
   }
   async autoAct() {
     const st = this.room.st;
     const who = E.actor(st); if (who < 0) return;
     let res = { ok: false };
-    const act = AI.act(st, true);
+    const act = AI.act(st);
     if (act) res = E.apply(st, who, act);
     const fallbacks = [{ t: 'end' }, { t: 'roll' }, { t: 'decline' }, { t: 'pass' }, { t: 'reject' }, { t: 'payDebt' }, { t: 'bankrupt' }, { t: 'bus', i: 2 }, { t: 'triple', sq: 0 }, { t: 'cancel' }];
     for (let i = 0; i < fallbacks.length && !res.ok; i++) res = E.apply(st, who, fallbacks[i]);
@@ -184,6 +210,14 @@ export class Room extends DurableObject {
       case 'join': {
         if (!r || !r.seats.length) return fail('No game found with code ' + att.code + '. Check the code.');
         let seat = seatOf();
+        if (!seat && r.st) {
+          // someone coming back from another device: let them take over their own disconnected seat
+          const open = r.seats.map((s, i) => ({ s, i })).filter(x => !x.s.bot && !r.st.pl[x.i].out && this.sockets(x.s.pid).length === 0);
+          const claim = d && typeof d.claim === 'number' ? open.find(x => x.i === d.claim) : null;
+          if (claim) { claim.s.pid = pid; r.st.pl[claim.i].cid = pid; seat = claim.s; }
+          else if (open.length) return ws.send(JSON.stringify({ e: 'ack', id: m.id, d: { ok: false, err: 'pick', seats: open.map(x => ({ i: x.i, name: x.s.name, token: x.s.token })) } }));
+          else return fail('That game has already started.');
+        }
         if (!seat) {
           if (r.st) return fail('That game has already started.');
           if (r.seats.length >= 6) return fail('That room is full (6 players).');
@@ -191,9 +225,15 @@ export class Room extends DurableObject {
           r.seats.push(seat);
         }
         seat.lastSeen = now;
+        const wasEmpty = !this.humansOnline();
         att.joined = true; ws.serializeAttachment(att);
+        const returning = r.st && seat.offSince;
+        seat.offSince = 0;
+        // if nobody was connected, give everyone else who is missing a fresh 2 minutes too
+        if (r.st && wasEmpty) r.seats.forEach(s => { if (s.offSince) s.offSince = now; });
         await this.save();
         ok({ code: r.code });
+        if (returning) this.broadcast('notice', { text: seat.name + ' is back!' });
         this.sendLobby();
         this.send(ws, 'voice', this.voiceList());
         if (r.st) { this.send(ws, 'chatlog', r.chat.slice(-30)); await this.sendState(); }
@@ -248,7 +288,7 @@ export class Room extends DurableObject {
         if (!seat) return;
         seat.idle = Math.max(seat.idle || 0, +d || 0); seat.lastSeen = now;
         const due = this.autoDue();
-        if (due && due <= Date.now() + 100) await this.autoAct(); else if (due) await this.setAlarmAt(due);
+        if (due && due <= Date.now() + 100) await this.tick(); else if (due) await this.setAlarmAt(due);
         return;
       }
       case 'chat': {
@@ -280,10 +320,19 @@ export class Room extends DurableObject {
   async webSocketClose(ws, code) { try { ws.close(code === 1005 || code === 1006 ? 1000 : code, 'bye'); } catch (x) { } try { const a = ws.deserializeAttachment() || {}; if (a.joined) await this.left(a.pid, ws); } catch (e) { console.error('close failed', e && e.message); } }
   async webSocketError(ws) { try { const a = ws.deserializeAttachment() || {}; if (a.joined) await this.left(a.pid, ws); } catch (e) { console.error('error handler failed', e && e.message); } }
   async left(pid, closing) {
+    this.closing = closing || null;
+    try { await this.leftInner(pid, closing); } finally { this.closing = null; }
+  }
+  async leftInner(pid, closing) {
     const r = this.room; if (!r) return;
     const seat = r.seats.find(s => s.pid === pid); if (seat) seat.lastSeen = Date.now();
     const still = this.sockets(pid).filter(w => w !== closing).length;
     if (!r.st && seat && !still && seat.pid !== r.host) r.seats = r.seats.filter(s => s !== seat);
+    const i = seat ? r.seats.indexOf(seat) : -1;
+    if (r.st && seat && !still && !seat.offSince && r.st.phase !== 'over' && r.st.pl[i] && !r.st.pl[i].out) {
+      seat.offSince = Date.now();
+      this.broadcast('notice', { text: seat.name + ' lost connection. They have 2 minutes to come back.' });
+    }
     await this.save();
     this.sendLobby();
     if (closing) { const a = closing.deserializeAttachment() || {}; if (a.voice) { a.voice = false; try { closing.serializeAttachment(a); } catch (x) { } } }

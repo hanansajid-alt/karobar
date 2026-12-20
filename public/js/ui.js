@@ -7,7 +7,19 @@
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
 
   // this tab's player id (kept across reloads of the same tab so you can rejoin a game)
-  var myCid = (function () { function mk() { return 'p' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6); } try { var c = sessionStorage.getItem('kb-pid'); if (!c) { c = mk(); sessionStorage.setItem('kb-pid', c); } return c; } catch (e) { return mk(); } })();
+  // this device's player id: kept even after closing the app, so a dropped player gets their own seat back
+  var myCid = (function () {
+    function mk() { return 'p' + Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 6); }
+    try {
+      var c = localStorage.getItem('kb-pid2') || sessionStorage.getItem('kb-pid');
+      if (!c) c = mk();
+      localStorage.setItem('kb-pid2', c);
+      return c;
+    } catch (e) { return mk(); }
+  })();
+  // the online game this device is part of, so it can rejoin after a crash, a Back press or closing the app
+  function activeGame() { try { var a = JSON.parse(localStorage.getItem('kb-active') || 'null'); return a && Date.now() - a.at < 6 * 3600 * 1000 ? a : null; } catch (e) { return null; } }
+  function setActive(code) { try { if (code) localStorage.setItem('kb-active', JSON.stringify({ code: code, at: Date.now() })); else localStorage.removeItem('kb-active'); } catch (e) { } }
   var prefs = { fast: false, low: false };
   try { prefs.fast = localStorage.getItem('kb-fast') === '1'; prefs.low = localStorage.getItem('kb-low') === '1'; } catch (e) { }
 
@@ -118,7 +130,8 @@
     sock.on('connect', function () {
       sock.emit('hello', { pid: myCid }, function () {
         $('srvNote').textContent = 'Connected to the game server.';
-        var back = G.roomCode || (function () { try { return sessionStorage.getItem('kb-room'); } catch (e) { return null; } })();
+        var act = activeGame();
+        var back = G.roomCode || (function () { try { return sessionStorage.getItem('kb-room'); } catch (e) { return null; } })() || (act && act.code);
         if (back) joinRoom(back, true);
       });
     });
@@ -138,6 +151,8 @@
     sock.on('state', function (d) {
       if (!d || !d.st) return;
       G.away = d.away || [];
+      G.awayDl = (d.awayLeft || []).map(function (ms) { return ms ? Date.now() + ms : 0; });
+      setActive(d.st.phase === 'over' ? null : G.roomCode);
       if (G.mode !== 'online' || !G.st || G.gid !== d.gid) {
         G.mode = 'online'; G.gid = d.gid;
         startGame(d.st, d.st.eid > 3);
@@ -147,13 +162,14 @@
       ingest(d.st);
     });
     sock.on('chat', function (m) { chatLine(m); });
+    sock.on('notice', function (n) { if (n && n.text) toast(String(n.text)); });
     sock.on('voice', function (list) {
       G.voice = (Array.isArray(list) ? list : []).map(function (x) { return typeof x === 'string' ? { pid: x, mic: true, spk: true } : x; });
       renderVoice(); if (G.st) renderPlayers(); if (G.room) renderRoom();
     });
     K.Voice.attach(sock, myCid);
     sock.on('chatlog', function (list) { (list || []).forEach(chatLine); });
-    sock.on('kicked', function () { G.room = null; G.roomCode = null; try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
+    sock.on('kicked', function () { G.room = null; G.roomCode = null; setActive(null); try { sessionStorage.removeItem('kb-room'); } catch (e) { } renderRoom(); lobErr('The host removed you from the room.'); });
   }
   function myName() { var n = $('oName').value.trim(); if (n) saveName(n); return n; }
   $('createBtn').onclick = function () {
@@ -169,15 +185,42 @@
     if (!/^[A-Z0-9]{5}$/.test(c)) return lobErr('The room code has 5 letters or digits.');
     joinRoom(c, false);
   };
-  function joinRoom(c, quiet) {
-    G.sock.emit('join', { code: c, name: myName() || 'Player', token: +$('oTok').value }, function (r) {
-      if (!r.ok) { if (!quiet) lobErr(r.err); try { sessionStorage.removeItem('kb-room'); } catch (e) { } G.roomCode = null; return; }
+  function joinRoom(c, quiet, claim) {
+    var msg = { code: c, name: myName() || 'Player', token: +$('oTok').value };
+    if (typeof claim === 'number') msg.claim = claim;
+    G.sock.emit('join', msg, function (r) {
+      if (!r.ok && r.err === 'pick' && Array.isArray(r.seats)) { pickSeat(c, r.seats); return; }
+      if (!r.ok) {
+        if (!quiet) lobErr(r.err);
+        else if (activeGame() && activeGame().code === c) lobErr('Your last game (room ' + c + ') has ended or you were out of time to rejoin.');
+        try { sessionStorage.removeItem('kb-room'); } catch (e) { }
+        if (activeGame() && activeGame().code === c) setActive(null);
+        G.roomCode = null; renderRejoin(); return;
+      }
       roomJoined(r.code);
       G.sock.emit('reclaim');
     });
   }
+  // coming back on a different device: choose which (disconnected) player you are
+  function pickSeat(code, seats) {
+    var body = '<p>This game has already started. If you were playing and lost your connection, pick your name to take your seat back.</p>' +
+      seats.map(function (x) { return '<button class="alt" data-claim="' + (x.i | 0) + '" style="width:100%;margin-top:8px;justify-content:flex-start;display:flex;gap:10px;align-items:center"><span style="width:14px;height:14px;border-radius:50%;background:' + K.COLORS[x.i | 0] + '"></span>' + esc(x.name) + ' \u00b7 ' + esc((K.TOKENS[x.token] || {}).name || '') + '</button>'; }).join('');
+    modal('Rejoin the game', body, [{ label: 'Cancel', cls: 'alt', fn: closeModal }]);
+    $('modals').querySelector('.mbody').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-claim]'); if (!b) return;
+      closeModal(); joinRoom(code, false, +b.dataset.claim);
+    });
+  }
+  // lobby reminder when this device left a game that may still be running
+  function renderRejoin() {
+    var a = activeGame(), el = $('rejoinBox');
+    if (!el) return;
+    var show = a && !G.room && !G.st;
+    el.classList.toggle('hide', !show);
+    if (show) $('rejoinCode').textContent = a.code;
+  }
   function roomJoined(code) {
-    G.roomCode = code; lobErr('');
+    G.roomCode = code; lobErr(''); renderRejoin();
     try { sessionStorage.setItem('kb-room', code); } catch (e) { }
     try { history.replaceState(null, '', '#' + code); } catch (e) { }
   }
@@ -212,12 +255,13 @@
   $('oTok2').onchange = function () { G.sock.emit('token', +this.value); };
   $('copyLink').onclick = function () { copy(inviteLink(), 'Invite link copied. Send it to your friends.'); };
   $('leaveRoom').onclick = function () { leaveRoom(); };
-  function leaveRoom() {
+  function leaveRoom(keepForRejoin) {
     if (K.Voice.on) K.Voice.leave();
+    if (!keepForRejoin) setActive(null);
     if (G.sock) G.sock.emit('leave');
     G.room = null; G.roomCode = null; G.settingsLoaded = false;
     try { sessionStorage.removeItem('kb-room'); history.replaceState(null, '', location.pathname); } catch (e) { }
-    renderRoom();
+    renderRoom(); renderRejoin();
   }
   function copy(text, ok) {
     if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () { toast(ok); }, function () { toast(text); });
@@ -293,6 +337,7 @@
     $('lobby').classList.add('hide'); $('hud').classList.remove('hide');
     Scene.setSpin(false);
     Scene.resetView();
+    armBack();
     lockPortrait();
     Scene.clearBoard();
     Scene.setPlayers(st.pl);
@@ -492,8 +537,8 @@
       if (p.jail) badges += '<span class="badge j">In jail</span>';
       if (p.bot) badges += '<span class="badge">Bot</span>';
       if (p.free.length) badges += '<span class="badge">Jail card \u00d7' + p.free.length + '</span>';
-      var offline = G.mode === 'online' && G.away && G.away[i];
-      if (offline) badges += '<span class="badge off">Offline</span>';
+      var offline = G.mode === 'online' && G.away && G.away[i] && !p.out;
+      if (offline) badges += '<span class="badge off">Offline' + (G.awayDl && G.awayDl[i] ? ' <span class="cd" data-dl="' + G.awayDl[i] + '">' + clock(G.awayDl[i]) + '</span>' : '') + '</span>';
       if (G.mode === 'online' && p.cid === myCid) badges += '<span class="badge">You</span>';
       var auto = '';
       var vs = G.mode === 'online' && voiceOf(p.cid);
@@ -533,6 +578,17 @@
     while (l.children.length > 120) l.lastChild.remove();
   }
 
+  function clock(dl) { var t = Math.max(0, Math.ceil((dl - Date.now()) / 1000)); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); }
+  setInterval(function () { document.querySelectorAll('.cd[data-dl]').forEach(function (el) { el.textContent = clock(+el.dataset.dl); }); }, 1000);
+  // an accidental Back press asks first instead of throwing you out of the game
+  function inGame() { return !!(G.st && G.st.phase !== 'over' && !$('hud').classList.contains('hide')); }
+  function armBack() { try { if (!history.state || !history.state.kbGame) history.pushState({ kbGame: 1 }, '', location.href); } catch (e) { } }
+  window.addEventListener('popstate', function () {
+    if (!inGame()) return;
+    armBack();
+    confirmBox('Leave this game?', G.mode === 'online' ? 'If you leave, you have 2 minutes to come back with the same link before you lose your place.' : 'This game will end.', leave);
+  });
+  window.addEventListener('beforeunload', function (e) { if (inGame()) { e.preventDefault(); e.returnValue = ''; } });
   function btn(label, fn, cls, dis) { return { label: label, fn: fn, cls: cls, dis: dis }; }
   function renderBar() {
     var st = G.st; if (!st) return;
@@ -546,6 +602,9 @@
     else if (standIn(act)) {
       msg = 'You were away, so a bot is playing for you.';
       acts.push(btn('Take back control', function () { G.sock.emit('reclaim'); }));
+    }
+    else if (G.mode === 'online' && act >= 0 && G.away && G.away[act] && G.awayDl && G.awayDl[act]) {
+      msg = 'Waiting for <em>' + esc(who) + '</em> to reconnect\u2026 <span class="cd" data-dl="' + G.awayDl[act] + '">' + clock(G.awayDl[act]) + '</span> left';
     }
     else if (!me) {
       msg = st.phase === 'auction' ? auctionText(st) + ' \u2014 waiting for <em>' + esc(who) + '</em>' : st.phase === 'trade' ? esc(st.pl[st.pend.from].n) + ' offered a trade to <em>' + esc(who) + '</em>\u2026' : 'Waiting for <em>' + esc(who) + '</em>' + (st.pl[act] && st.pl[act].bot ? ' (bot thinking\u2026)' : '\u2026');
@@ -797,8 +856,10 @@
   function leave() {
     clearTimeout(G.botTimer);
     if (K.Voice.on) K.Voice.leave();
-    if (G.mode === 'online') leaveRoom();
+    var over = G.st && G.st.phase === 'over';
+    if (G.mode === 'online') leaveRoom(!over);
     G.mode = null; G.st = null; G.queue = []; G.animating = false;
+    renderRejoin();
     Scene.clearBoard(); Scene.setActive(-1); Scene.setSpin(true);
     $('hud').classList.add('hide'); $('lobby').classList.remove('hide'); closeModal();
     showTab(G.tab);
@@ -815,6 +876,7 @@
       '<p><b>Speed die:</b> numbers add to your move. Rickshaw: move, then ride on to the next unowned property. Bus: pick one die or both. Triples: go anywhere.</p>' +
       '<p><b>Trading:</b> on your turn, use Trade to swap property, cash and jail cards.</p>' +
       '<p><b>End turn:</b> after you move you can always end your turn without buying. The property stays with the bank.</p>' +
+      '<p><b>Lost connection?</b> In online games you have 2 minutes to come back: open the game again and you return to your seat. If it is your turn, the others wait for you. After 2 minutes you are out and your property goes back to the bank.</p>' +
       '<p><b>Voice chat:</b> in online games use the Mic button to talk and the Speaker button to hear others. Each one turns on and off by itself. A player\u2019s card glows green while they talk.</p>' +
       '<p><b>Controls:</b> drag to rotate the board, scroll to zoom, click any square for its card.</p>';
     modal('How to play', body, []);
@@ -834,7 +896,9 @@
     try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('portrait').catch(function () { }); } catch (e) { }
   }
   $('sndBtn').onclick = function () { Snd.toggle(); renderTop(); };
-  $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'A bot will take over your seat after a short while. You can rejoin with the room code.' : 'You will go back to the lobby.', leave); };
+  $('quitBtn').onclick = function () { confirmBox('Leave this game?', G.mode === 'online' ? 'You have 2 minutes to come back with the same link. After that you are out and your property goes back to the bank.' : 'You will go back to the lobby.', leave); };
+  $('rejoinBtn').onclick = function () { var a = activeGame(); if (a && G.sock) { lobErr(''); showTab('online'); joinRoom(a.code, false); } };
+  $('rejoinForget').onclick = function () { setActive(null); renderRejoin(); };
   // ----- small-screen menu and chat sheet -----
   function closeMenu() { $('topActions').classList.remove('open'); $('menuBtn').setAttribute('aria-expanded', 'false'); }
   $('menuBtn').onclick = function (e) {
@@ -894,6 +958,7 @@
     var hashCode = (location.hash || '').replace('#', '').toUpperCase();
     if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('oCode').value = hashCode; try { if (!sessionStorage.getItem('kb-room')) lobErr('You were invited to room ' + hashCode + '. Type your name and press Join.'); } catch (e) { } }
     showTab(/^https?:$/.test(location.protocol) ? 'online' : 'local');
+    renderRejoin();
     connect();
     var stage = $('stage');
     var go = function () {

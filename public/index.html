@@ -78,6 +78,10 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
         <button data-tab="local">Play on this computer</button>
       </div>
       <div id="tab-online">
+        <div id="rejoinBox" class="hide" style="background:rgba(243,204,47,.14);border:1px solid rgba(243,204,47,.5);border-radius:12px;padding:10px 12px;margin-bottom:10px">
+          <b>You were in a game (room <span id="rejoinCode"></span>).</b>
+          <div class="row" style="margin-top:8px"><button id="rejoinBtn">Rejoin game</button><button class="alt" id="rejoinForget">Dismiss</button></div>
+        </div>
         <div id="onIdle">
           <div class="lbl">Your name and token</div>
           <div class="row"><input id="oName" placeholder="Your name" maxlength="14" style="flex:1" autocomplete="nickname"><select id="oTok" aria-label="Token"></select></div>
@@ -144,7 +148,8 @@ h1,h2,h3{font-family:"Baloo 2",system-ui,sans-serif;line-height:1.05;margin:0}
 .pc .chips i{width:9px;height:12px;border-radius:2px;display:block}
 .pc .chips i.m{opacity:.35}
 .badge{font-size:11px;font-weight:800;border-radius:6px;padding:1px 6px;background:rgba(255,255,255,.15)}
-.badge.j{background:#f08a24;color:#111}.badge.off{background:#666}
+.badge.j{background:#f08a24;color:#111}.badge.off{background:#b23a3a;color:#fff}
+.cd{font-variant-numeric:tabular-nums}
 .float{position:absolute;right:10px;top:4px;font-family:"Baloo 2";font-weight:800;font-size:18px;animation:fl 1.4s ease-out forwards;pointer-events:none}
 @keyframes fl{0%{opacity:0;transform:translateY(8px)}15%{opacity:1}100%{opacity:0;transform:translateY(-26px)}}
 #log{position:absolute;right:10px;top:64px;width:280px;max-height:calc(100% - 280px);background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column}
