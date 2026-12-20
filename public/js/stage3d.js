@@ -34,7 +34,7 @@ export function createStage(container, opts) {
   scene.add(key);
   const rim = new THREE.DirectionalLight(opts.rim || '#7fd8ff', 0.55); rim.position.set(12, 8, -14); scene.add(rim);
   // a warm lamp over the table: bright board, softly darker edges
-  const lamp = new THREE.SpotLight('#ffe3b8', 90, 60, 0.62, 0.8, 1.6); lamp.position.set(0, 26, 3); lamp.target.position.set(0, 0, 0); scene.add(lamp); scene.add(lamp.target);
+  const lamp = new THREE.SpotLight('#ffe3b8', opts.lamp || 90, 60, 0.62, 0.8, 1.6); lamp.position.set(0, 26, 3); lamp.target.position.set(0, 0, 0); scene.add(lamp); scene.add(lamp.target);
 
   // table: dark polished wood, with a felt mat under the board
   const table = new THREE.Mesh(new THREE.CylinderGeometry(26, 26, 1, 96), new THREE.MeshPhysicalMaterial({ map: woodTexture(renderer, '#4a2414', '#2a1209', 3), roughness: .5, clearcoat: .35, clearcoatRoughness: .4 }));
@@ -161,7 +161,7 @@ export function makePawn(color, opts) {
     pawnGeo = new THREE.LatheGeometry(pts, 40);
   }
   const g = new THREE.Group();
-  const mat = new THREE.MeshPhysicalMaterial({ color, roughness: .22, metalness: .05, clearcoat: 1, clearcoatRoughness: .12, sheen: 0.2 });
+  const mat = new THREE.MeshPhysicalMaterial({ color, roughness: .18, metalness: .05, clearcoat: 1, clearcoatRoughness: .06, envMapIntensity: .55, emissive: color, emissiveIntensity: .08 });
   const body = new THREE.Mesh(pawnGeo, mat); body.castShadow = true; g.add(body);
   const head = new THREE.Mesh(new THREE.SphereGeometry(.2, 28, 20), mat); head.position.y = .74; head.castShadow = true; g.add(head);
   const band = new THREE.Mesh(new THREE.TorusGeometry(.205, .03, 10, 36), new THREE.MeshStandardMaterial({ color: '#f3cc2f', metalness: .9, roughness: .25 }));

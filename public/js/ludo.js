@@ -3,7 +3,7 @@ import { startParty } from './party.js';
 import { createLudoScene } from './ludo3d.js';
 
 const K = window.K, L = K.Ludo, esc = K.Adda.esc;
-const colors = [{ name: 'Red', hex: '#e23b3b' }, { name: 'Green', hex: '#22a45d' }, { name: 'Yellow', hex: '#f2b705' }, { name: 'Blue', hex: '#2a6fdb' }];
+const colors = [{ name: 'Red', hex: '#d90f2a' }, { name: 'Green', hex: '#079a45' }, { name: 'Yellow', hex: '#ffc800' }, { name: 'Blue', hex: '#1157d9' }];
 let autoKey = null;
 
 startParty({

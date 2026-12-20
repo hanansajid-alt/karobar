@@ -25,6 +25,7 @@ const YARD = [[-4.5, -4.5], [4.5, -4.5], [4.5, 4.5], [-4.5, 4.5]];
 const PAD = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
 const HOMEP = [[-1, 0], [0, -1], [1, 0], [0, 1]];
 const TOP = 0.34; // top of the tiles
+const PS = 1.15; // token size
 
 export function createLudoScene(colors) {
   const S = { onPick: null };
@@ -48,12 +49,26 @@ export function createLudoScene(colors) {
 
   // ---------- the board: a lacquered base with raised tiles, courtyards and gold stars ----------
   function yardTexture(col) {
-    const N = 512, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
-    const gr = g.createLinearGradient(0, 0, N, N); gr.addColorStop(0, shade(col, 18)); gr.addColorStop(1, shade(col, -14));
+    const N = 1024, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+    const gr = g.createRadialGradient(N * .35, N * .3, N * .05, N / 2, N / 2, N * .75); gr.addColorStop(0, shade(col, 10)); gr.addColorStop(1, shade(col, -16));
     g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    // truck-art: a ring of petals, a dotted border, little diamonds in the corners
     g.save(); g.translate(N / 2, N / 2);
-    for (let i = 0; i < 24; i++) { g.rotate(Math.PI / 12); g.fillStyle = i % 2 ? 'rgba(255,255,255,.16)' : 'rgba(0,0,0,.08)'; g.beginPath(); g.ellipse(0, -N * .43, N * .035, N * .06, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 32; i++) { g.rotate(Math.PI / 16); g.fillStyle = i % 2 ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.12)'; g.beginPath(); g.ellipse(0, -N * .44, N * .022, N * .05, 0, 0, 7); g.fill(); }
     g.restore();
+    g.fillStyle = 'rgba(255,255,255,.55)';
+    for (let i = 0; i < 40; i++) { const t = i / 40 * N; [[t, N * .03], [t, N * .97], [N * .03, t], [N * .97, t]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, N * .006, 0, 7); g.fill(); }); }
+    [[.09, .09], [.91, .09], [.09, .91], [.91, .91]].forEach(([a, b]) => { g.save(); g.translate(a * N, b * N); g.rotate(Math.PI / 4); g.fillStyle = 'rgba(255,255,255,.5)'; g.fillRect(-N * .025, -N * .025, N * .05, N * .05); g.fillStyle = shade(col, -22); g.fillRect(-N * .012, -N * .012, N * .024, N * .024); g.restore(); });
+    return canvasTex(cv, stage);
+  }
+  // the inner courtyard: warm white with a coloured scalloped border
+  function insetTexture(col) {
+    const N = 1024, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+    const gr = g.createRadialGradient(N / 2, N / 2, N * .1, N / 2, N / 2, N * .72); gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#f3ead7');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    g.strokeStyle = col; g.lineWidth = N * .018; g.strokeRect(N * .05, N * .05, N * .9, N * .9);
+    g.fillStyle = col; for (let i = 0; i < 18; i++) { const t = N * .05 + i / 17 * N * .9; [[t, N * .05], [t, N * .95], [N * .05, t], [N * .95, t]].forEach(([x, y]) => { g.beginPath(); g.arc(x, y, N * .016, 0, 7); g.fill(); }); }
+    g.globalAlpha = .08; g.save(); g.translate(N / 2, N / 2); for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, -N * .12, N * .05, N * .12, 0, 0, 7); g.fill(); } g.restore(); g.globalAlpha = 1;
     return canvasTex(cv, stage);
   }
   function shade(hex, amt) { const c = new THREE.Color(hex); const h = {}; c.getHSL(h); c.setHSL(h.h, h.s, Math.max(0, Math.min(1, h.l + amt / 100))); return '#' + c.getHexString(); }
@@ -67,14 +82,13 @@ export function createLudoScene(colors) {
     const tiles = [], tile = (r, c, color) => { const p = cellXZ(r, c); tiles.push({ x: p[0], y: TOP - .07, z: p[1], color }); };
     TRACK.forEach(([r, c], i) => { const st = [0, 13, 26, 39].indexOf(i); tile(r, c, st >= 0 ? cols[st] : '#fffaf0'); });
     for (let col = 0; col < 4; col++) for (let k = 0; k < 5; k++) { const [r, c] = LANE[col](k); tile(r, c, cols[col]); }
-    makeTiles(stage, tiles, .92, .14, .07);
+    makeTiles(stage, tiles, .92, .14, .07, { envMapIntensity: .35 });
     // courtyards: a raised coloured plate, an ivory inset, and four sunken pads
-    const ivory = new T.MeshPhysicalMaterial({ color: '#fff8ea', roughness: .45, clearcoat: .5 });
     YARD.forEach(([x, z], col) => {
-      const plate = new T.Mesh(new RoundedBox(5.84, .14, 5.84, 3, .3), new T.MeshPhysicalMaterial({ map: yardTexture(cols[col]), roughness: .4, clearcoat: .6, clearcoatRoughness: .2 }));
+      const plate = new T.Mesh(new RoundedBox(5.84, .14, 5.84, 3, .3), new T.MeshPhysicalMaterial({ map: yardTexture(cols[col]), roughness: .35, clearcoat: .8, clearcoatRoughness: .15, envMapIntensity: .35 }));
       plate.position.set(x, TOP - .07, z); plate.receiveShadow = true; sc.add(plate);
-      const inset = new T.Mesh(new RoundedBox(3.95, .05, 3.95, 3, .35), ivory); inset.position.set(x, TOP + .02, z); inset.receiveShadow = true; sc.add(inset);
-      const padM = new T.MeshPhysicalMaterial({ color: shade(cols[col], -8), roughness: .35, clearcoat: .8 }), rimM = new T.MeshStandardMaterial({ color: '#e3b33a', metalness: .9, roughness: .25 });
+      const inset = new T.Mesh(new RoundedBox(3.95, .05, 3.95, 3, .35), new T.MeshPhysicalMaterial({ map: insetTexture(cols[col]), roughness: .4, clearcoat: .6, envMapIntensity: .3 })); inset.position.set(x, TOP + .02, z); inset.receiveShadow = true; sc.add(inset);
+      const padM = new T.MeshPhysicalMaterial({ color: cols[col], roughness: .3, clearcoat: 1, envMapIntensity: .4 }), rimM = new T.MeshStandardMaterial({ color: '#e3b33a', metalness: .9, roughness: .25 });
       PAD.forEach(([a, b]) => {
         const pad = new T.Mesh(new T.CylinderGeometry(.48, .48, .03, 40), padM); pad.position.set(x + a * 1.05, TOP + .05, z + b * 1.05); pad.receiveShadow = true; sc.add(pad);
         const rim = new T.Mesh(new T.TorusGeometry(.5, .025, 8, 48), rimM); rim.rotation.x = Math.PI / 2; rim.position.set(x + a * 1.05, TOP + .065, z + b * 1.05); sc.add(rim);
@@ -98,7 +112,7 @@ export function createLudoScene(colors) {
     const faces = [[[-a, -a], [-a, a]], [[a, -a], [-a, -a]], [[a, a], [a, -a]], [[-a, a], [a, a]]];
     faces.forEach((f, i) => { const c = new T.Color(cols[i]); pos.push(0, TOP + .62, 0, f[0][0], TOP - .1, f[0][1], f[1][0], TOP - .1, f[1][1]); for (let j = 0; j < 3; j++) colArr.push(c.r, c.g, c.b); });
     const pg = new T.BufferGeometry(); pg.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); pg.setAttribute('color', new T.Float32BufferAttribute(colArr, 3)); pg.computeVertexNormals();
-    const pyr = new T.Mesh(pg, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: .25, clearcoat: 1, clearcoatRoughness: .1 }));
+    const pyr = new T.Mesh(pg, new T.MeshPhysicalMaterial({ vertexColors: true, roughness: .35, clearcoat: 1, clearcoatRoughness: .1, envMapIntensity: .25 }));
     pyr.receiveShadow = true; pyr.castShadow = true; sc.add(pyr);
     const crown = new T.Mesh(new T.OctahedronGeometry(.24), goldM); crown.position.set(0, TOP + .82, 0); crown.castShadow = true; sc.add(crown);
     stage.addIdle(now => { crown.rotation.y = now / 900; crown.position.y = TOP + .84 + Math.sin(now / 600) * .04; });
@@ -111,7 +125,7 @@ export function createLudoScene(colors) {
     st.pl.forEach((p, i) => pawns[i].forEach(m => { m.userData.i = i; }));
   }
   function place(st) {
-    layout(st).forEach(s => { const m = pawns[s.i] && pawns[s.i][s.k]; if (!m) return; m.position.set(s.x, TOP, s.z); m.scale.setScalar(s.sc); m.visible = !s.out; m.rotation.set(0, 0, 0); });
+    layout(st).forEach(s => { const m = pawns[s.i] && pawns[s.i][s.k]; if (!m) return; m.position.set(s.x, TOP, s.z); m.scale.setScalar(s.sc * PS); m.visible = !s.out; m.rotation.set(0, 0, 0); });
     stage.dirty();
   }
   function highlight(st) {
@@ -133,7 +147,7 @@ export function createLudoScene(colors) {
   }
 
   S.init = container => {
-    stage = createStage(container, { size: 17, skyTop: '#3a3576', skyMid: '#1a1b45', rim: '#ffd27a', felt: '#1d2a5c' });
+    stage = createStage(container, { size: 17, skyTop: '#4b3a9a', skyMid: '#1f1d55', rim: '#ffd27a', felt: '#2a1f6e', lamp: 55 });
     buildBoard();
     dice = createDice(stage, 1, .9);
     stage.onTap = ray => {
@@ -173,7 +187,7 @@ export function createLudoScene(colors) {
     if (e.k === 'move') {
       dice.hide();
       const m = pawns[e.p][e.t]; if (!m) return;
-      m.scale.setScalar(1);
+      m.scale.setScalar(PS);
       const color = pl.color;
       stage.focus(m.position.x, m.position.z, .58, .12);
       for (let j = 0; j < e.path.length; j++) {
@@ -191,7 +205,7 @@ export function createLudoScene(colors) {
       await Promise.all(e.caps.map(c => {
         const m = pawns[c.p] && pawns[c.p][c.t]; if (!m) return null;
         const p0 = m.position.clone(), s = spot(st.pl[c.p].color, -1, c.t);
-        return stage.anim(800, k => { const q = ease.inOut(k); m.position.set(p0.x + (s.x - p0.x) * q, TOP + Math.sin(k * Math.PI) * 4, p0.z + (s.z - p0.z) * q); m.rotation.z = k * Math.PI * 4; m.scale.setScalar(1); }).then(() => { m.rotation.set(0, 0, 0); });
+        return stage.anim(800, k => { const q = ease.inOut(k); m.position.set(p0.x + (s.x - p0.x) * q, TOP + Math.sin(k * Math.PI) * 4, p0.z + (s.z - p0.z) * q); m.rotation.z = k * Math.PI * 4; m.scale.setScalar(PS); }).then(() => { m.rotation.set(0, 0, 0); });
       }));
       return;
     }
