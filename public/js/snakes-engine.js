@@ -6,7 +6,16 @@
     ladders: [[1, 38], [4, 14], [9, 31], [21, 42], [28, 84], [36, 44], [51, 67], [71, 91], [80, 100]],
     snakes: [[16, 6], [47, 26], [49, 11], [56, 53], [62, 19], [64, 60], [87, 24], [93, 73], [95, 75], [98, 78]]
   };
-  var LAYOUTS = { classic: 'Classic board', random: 'New board every game', pit: 'Snake pit (lots of snakes)', ladders: 'Ladder land (lots of ladders)' };
+  var LAYOUTS = { classic: 'Classic board', random: 'New board every game', pit: 'Snake pit (lots of snakes)', ladders: 'Ladder land (lots of ladders)', custom: 'The admin\u2019s own board' };
+  // a board the admin drew: {snakes:[[head,tail]], ladders:[[bottom,top]]}; returns a cleaned copy or null
+  function checkBoard(b) {
+    if (!b || !Array.isArray(b.snakes) || !Array.isArray(b.ladders)) return null;
+    var used = {}, out = { snakes: [], ladders: [] };
+    function pair(p, up) { var a = p && p[0] | 0, c = p && p[1] | 0; if (a < 2 || a > 99 || c < 1 || c > 100 || a === c || used[a] || (up ? c < a : c > a)) return null; used[a] = 1; return [a, c]; }
+    b.ladders.slice(0, 20).forEach(function (p) { var x = pair(p, true); if (x) out.ladders.push(x); });
+    b.snakes.slice(0, 20).forEach(function (p) { var x = pair(p, false); if (x) out.snakes.push(x); });
+    return out.snakes.length + out.ladders.length ? out : null;
+  }
   var DEFAULTS = { layout: 'classic', finish: 'exact', six: true, triple: true, startOn: 'any', dice: 1, bump: false, timer: 0 };
   function settings(s) {
     s = s || {}; var o = {};
@@ -17,6 +26,7 @@
     ['six', 'triple'].forEach(function (k) { o[k] = s[k] === undefined ? DEFAULTS[k] : !!s[k]; });
     o.bump = !!s.bump;
     o.timer = [0, 10, 15, 30].indexOf(+s.timer) >= 0 ? +s.timer : 0;
+    if (o.layout === 'custom') { var b = checkBoard(s.board); if (b) o.board = b; }
     return o;
   }
   function rnd(st) { var x = st.rs >>> 0 || 2463534242; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; st.rs = x; return x / 4294967296; }
@@ -34,6 +44,7 @@
   }
   function makeLayout(st, kind) {
     if (kind === 'classic') return JSON.parse(JSON.stringify(CLASSIC));
+    if (kind === 'custom') return st.set.board ? JSON.parse(JSON.stringify(st.set.board)) : JSON.parse(JSON.stringify(CLASSIC));
     var ns = kind === 'pit' ? 12 : kind === 'ladders' ? 5 : 8, nl = kind === 'ladders' ? 11 : kind === 'pit' ? 5 : 8;
     var best = null;
     for (var attempt = 0; attempt < 60; attempt++) {
@@ -146,5 +157,5 @@
   }
   function end(st, why) { if (st.phase === 'over') return false; ev(st, { k: 'msg', text: why || 'The game was ended.' }); return over(st, -1); }
 
-  K.Snakes = { DEFAULTS: DEFAULTS, LAYOUTS: LAYOUTS, settings: settings, newGame: newGame, apply: apply, actor: actor, bot: bot, forfeit: forfeit, skip: skip, adminMove: adminMove, end: end, maxPlayers: 6 };
+  K.Snakes = { checkBoard: checkBoard, CLASSIC: CLASSIC, DEFAULTS: DEFAULTS, LAYOUTS: LAYOUTS, settings: settings, newGame: newGame, apply: apply, actor: actor, bot: bot, forfeit: forfeit, skip: skip, adminMove: adminMove, end: end, maxPlayers: 6 };
 })();

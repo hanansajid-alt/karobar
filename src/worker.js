@@ -16,6 +16,20 @@ const GRACE_MS = 120000; // a player who drops out has 2 minutes to come back
 const IDLE_ROOM_MS = 1000 * 60 * 60 * 24 * 3; // forget rooms nobody has touched for 3 days
 const SESSION_DAYS = 90;
 
+// settings the admin can change from the Admin panel (stored in the Accounts object)
+const SITE_DEFAULTS = { tagline: '', games: { ludo: true, snakes: true, tycoon: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
+function cleanSite(x, old) {
+  const o = Object.assign({}, SITE_DEFAULTS, old || {}), d = x || {};
+  if (d.tagline !== undefined) o.tagline = clean(d.tagline, 120);
+  if (d.games) { o.games = Object.assign({}, o.games); ['ludo', 'snakes', 'tycoon'].forEach(g => { if (d.games[g] !== undefined) o.games[g] = !!d.games[g]; }); }
+  if (d.pause) o.pause = { on: !!d.pause.on, text: clean(d.pause.text, 200) };
+  if (d.guests !== undefined) o.guests = d.guests === null ? null : !!d.guests;
+  if (d.grace !== undefined) o.grace = Math.max(30, Math.min(600, d.grace | 0));
+  if (d.botNames !== undefined) { const n = (Array.isArray(d.botNames) ? d.botNames : String(d.botNames).split(',')).map(x => clean(x, 14)).filter(Boolean).slice(0, 12); o.botNames = n.length >= 2 ? n : BOT_NAMES; }
+  if (d.defaults) { o.defaults = Object.assign({}, o.defaults); Object.keys(d.defaults).forEach(g => { if (GAMES[g]) o.defaults[g] = d.defaults[g] === null ? undefined : GAMES[g].settings(d.defaults[g]); }); }
+  if (d.snakesBoard !== undefined) o.snakesBoard = d.snakesBoard === null ? null : SN.checkBoard(d.snakesBoard);
+  return o;
+}
 function makeCode() { const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; const r = crypto.getRandomValues(new Uint8Array(5)); for (const x of r) s += a[x % a.length]; return s; }
 function clean(s, n) { return String(s == null ? '' : s).replace(/[\u0000-\u001f\u007f<>]/g, '').trim().slice(0, n); }
 function hex(buf) { return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join(''); }
@@ -99,14 +113,15 @@ export default {
     const url = new URL(req.url), path = url.pathname;
     const acc = env.ACCOUNTS.getByName('main');
     const clientId = (env.GOOGLE_CLIENT_ID || '').trim();
-    const guestsAllowed = !clientId || env.ALLOW_GUESTS === '1';
+    const site = await acc.getSite();
+    const guestsAllowed = site.guests === null || site.guests === undefined ? (!clientId || env.ALLOW_GUESTS === '1') : site.guests;
     if (path === '/healthz') return json({ ok: true });
     const isApi = path.startsWith('/api/') || path.startsWith('/auth/');
     // posts must come from our own pages
     if (isApi && req.method === 'POST') { const o = req.headers.get('Origin'); if (o && o !== url.origin) return json({ ok: false, err: 'Bad origin' }, 403); }
     const me = async () => { const t = cookie(req, 'da_s'); return t ? acc.check(t) : null; };
 
-    if (path === '/api/config') return json({ googleClientId: clientId, guests: guestsAllowed, announce: await acc.getAnnounce() });
+    if (path === '/api/config') return json({ googleClientId: clientId, guests: guestsAllowed, announce: await acc.getAnnounce(), site });
     if (path === '/auth/google' && req.method === 'POST') {
       if (!clientId) return json({ ok: false, err: 'Google sign-in is not set up yet.' }, 400);
       let body = {}; try { body = await req.json(); } catch (e) { }
@@ -131,7 +146,11 @@ export default {
       const name = clean(body.name, 14); if (!name) return json({ ok: false, err: 'Type a name.' }, 400);
       return json({ ok: true, user: await acc.setName(u.id, name) });
     }
-    if (path === '/api/new' && req.method === 'POST') { const u = await me(); if (!u || u.banned) return json({ ok: false, err: 'Please sign in first.' }, 401); return json({ code: makeCode() }); }
+    if (path === '/api/new' && req.method === 'POST') {
+      const u = await me(); if (!u || u.banned) return json({ ok: false, err: 'Please sign in first.' }, 401);
+      if (site.pause.on && !u.admin) return json({ ok: false, err: site.pause.text || 'Desi Adda is paused for a little while. Please try again later.' }, 503);
+      return json({ code: makeCode() });
+    }
     if (path.startsWith('/api/room/')) {
       const code = clean(path.slice(10), 5).toUpperCase();
       if (!/^[A-Z0-9]{5}$/.test(code)) return json({ exists: false });
@@ -144,9 +163,16 @@ export default {
       const what = path.slice(11);
       if (what === 'stats') return json(await acc.adminStats());
       if (what === 'users') return json(await acc.adminUsers(clean(url.searchParams.get('q'), 60)));
-      if (what === 'user' && req.method === 'POST') { if (body.uid === u.id && (body.banned || body.admin === false)) return json({ ok: false, err: 'You can\u2019t do that to yourself.' }); return json(await acc.adminSetUser(clean(body.uid, 40), body)); }
+      if (what === 'user' && req.method === 'POST') { if (body.uid === u.id && (body.banned || body.admin === false || body.remove)) return json({ ok: false, err: 'You can\u2019t do that to yourself.' }); return json(await acc.adminSetUser(clean(body.uid, 40), body)); }
       if (what === 'rooms') return json(await acc.adminRooms());
       if (what === 'announce' && req.method === 'POST') { await acc.setAnnounce(clean(body.text, 200)); return json({ ok: true }); }
+      if (what === 'site' && req.method === 'POST') return json({ ok: true, site: await acc.setSite(body) });
+      if (what === 'broadcast' && req.method === 'POST') {
+        const text = clean(body.text, 160); if (!text) return json({ ok: false, err: 'Type a message.' });
+        const rooms = (await acc.adminRooms()).rooms.filter(r => r.status !== 'finished');
+        let n = 0; for (const r of rooms) { try { const res = await env.ROOMS.getByName(r.code).adminOp({ op: 'say', text }, u.name); if (res.ok) n++; } catch (e) { } }
+        return json({ ok: true, sent: n });
+      }
       if (what === 'room' && req.method === 'POST') {
         const code = clean(body.code, 5).toUpperCase(); if (!/^[A-Z0-9]{5}$/.test(code)) return json({ ok: false, err: 'Bad code' });
         return json(await env.ROOMS.getByName(code).adminOp(body, u.name));
@@ -231,6 +257,8 @@ export class Accounts extends DurableObject {
   }
   async roomSet(info) { this.sql.exec('INSERT OR REPLACE INTO rooms(code, game, info, updated) VALUES(?,?,?,?)', info.code, info.game, JSON.stringify(info), Date.now()); return true; }
   async roomGone(code) { this.sql.exec('DELETE FROM rooms WHERE code=?', code); return true; }
+  async getSite() { const r = this.one("SELECT v FROM kv WHERE k='site'"); let v = {}; try { v = r ? JSON.parse(r.v) : {}; } catch (e) { } return cleanSite({}, v); }
+  async setSite(patch) { const site = cleanSite(patch, await this.getSite()); this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('site',?)", JSON.stringify(site)); return site; }
   async getAnnounce() { const r = this.one("SELECT v FROM kv WHERE k='announce'"); return r ? r.v : ''; }
   async setAnnounce(t) { this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('announce',?)", t || ''); return true; }
   // ----- admin -----
@@ -253,6 +281,8 @@ export class Accounts extends DurableObject {
     if (b.banned !== undefined) { this.sql.exec('UPDATE users SET banned=? WHERE id=?', b.banned ? 1 : 0, uid); if (b.banned) this.sql.exec('DELETE FROM sessions WHERE uid=?', uid); }
     if (b.admin !== undefined) this.sql.exec('UPDATE users SET admin=? WHERE id=?', b.admin ? 1 : 0, uid);
     if (b.name) this.sql.exec('UPDATE users SET name=? WHERE id=?', clean(b.name, 14), uid);
+    if (b.resetStats) this.sql.exec("UPDATE users SET played=0, won=0, stats='{}' WHERE id=?", uid);
+    if (b.remove) { this.sql.exec('DELETE FROM sessions WHERE uid=?', uid); this.sql.exec('DELETE FROM users WHERE id=?', uid); return { ok: true, removed: true }; }
     return { ok: true, user: await this.view(this.one('SELECT * FROM users WHERE id=?', uid)) };
   }
   async adminRooms() {
@@ -273,6 +303,11 @@ export class Room extends DurableObject {
     ctx.blockConcurrencyWhile(async () => { try { this.room = (await ctx.storage.get('room')) || null; } catch (e) { console.error('load failed', e && e.message); this.room = null; } });
   }
   get g() { return GAMES[(this.room && this.room.game) || 'tycoon']; }
+  // the admin's site settings, refreshed at most once a minute
+  async site() {
+    if (!this._site || Date.now() - this._siteAt > 60000) { try { this._site = await this.acc().getSite(); this._siteAt = Date.now(); this.grace = (+(this.env && this.env.GRACE_MS)) || this._site.grace * 1000; } catch (e) { this._site = this._site || cleanSite({}); } }
+    return this._site;
+  }
   acc() { return this.env.ACCOUNTS.getByName('main'); }
 
   // ---------- helpers ----------
@@ -403,8 +438,9 @@ export class Room extends DurableObject {
   async autoAct() {
     const r = this.room, st = r.st, who = this.g.actor(st); if (who < 0) return;
     // an admin may have chosen this player's next roll
-    if (r.forced && r.forced[who] !== undefined && this.g.bot) {
-      const v = r.forced[who]; delete r.forced[who];
+    const lucky = r.lucky && r.lucky[who] !== undefined;
+    if (((r.forced && r.forced[who] !== undefined) || lucky) && st.phase === 'roll') {
+      const v = r.forced && r.forced[who] !== undefined ? r.forced[who] : r.lucky[who]; if (r.forced) delete r.forced[who];
       const a = { t: 'roll' }; this.g.force(a, v);
       const res = this.g.apply(st, who, a);
       if (!res.ok) this.g.bot(st);
@@ -460,6 +496,9 @@ export class Room extends DurableObject {
       case 'create': {
         if (r && r.seats.length) return fail('That room code is taken. Try again.');
         const game = GAMES[d && d.game] ? d.game : 'tycoon';
+        const site = await this.site();
+        if (!att.admin && site.pause.on) return fail(site.pause.text || 'Desi Adda is paused for a little while. Please try again later.');
+        if (!att.admin && site.games[game] === false) return fail(GAMES[game].title + ' is switched off right now.');
         r = this.room = { code: att.code, game, host: pid, seats: [], settings: GAMES[game].settings(d && d.settings), st: null, gid: 0, chat: [], lastActivity: now, forced: {} };
         const want = d && typeof d.token === 'number' && d.token >= 0 ? d.token | 0 : 0;
         r.seats.push({ pid, name: att.name, pic: att.pic, token: Math.min(want, GAMES[game].tokens - 1), bot: false, lastSeen: now, idle: 0 });
@@ -470,6 +509,7 @@ export class Room extends DurableObject {
       }
       case 'join': {
         if (!r || !r.seats.length) return fail('No game found with code ' + att.code + '. Check the code.');
+        await this.site();
         const game = r.game || 'tycoon';
         if (d && d.game && d.game !== game) return fail('That code is for ' + GAMES[game].title + '.', { wrongGame: game, page: GAMES[game].page });
         let seat = seatOf();
@@ -516,8 +556,8 @@ export class Room extends DurableObject {
       }
       case 'addBot': {
         if (!(isHost() || att.admin) || (r.st && r.st.phase !== 'over') || r.seats.length >= this.g.max) return;
-        const used = r.seats.map(s => s.name);
-        r.seats.push({ pid: 'bot-' + makeCode().toLowerCase(), name: BOT_NAMES.find(n => !used.includes(n)) || 'Bot', token: this.freeToken(-1), bot: true, lastSeen: now, idle: 0 });
+        const used = r.seats.map(s => s.name), names = (await this.site()).botNames || BOT_NAMES;
+        r.seats.push({ pid: 'bot-' + makeCode().toLowerCase(), name: names.find(n => !used.includes(n)) || 'Bot ' + (r.seats.length + 1), token: this.freeToken(-1), bot: true, lastSeen: now, idle: 0 });
         await this.save(); this.sendLobby(); return;
       }
       case 'kick': {
@@ -534,7 +574,9 @@ export class Room extends DurableObject {
         if (r.seats.length < 2) return fail('You need at least 2 players. Add a bot or wait for a friend.');
         if (d && d.settings) r.settings = this.g.settings(d.settings);
         const players = r.seats.map((s, i) => ({ name: s.name, token: s.token, color: i, bot: s.bot, cid: s.pid }));
-        r.st = this.g.newGame(r.settings, players, crypto.getRandomValues(new Uint32Array(1))[0] | 0);
+        const set = Object.assign({}, r.settings);
+        if (r.game === 'snakes' && set.layout === 'custom') { const site = await this.site(); if (site.snakesBoard) set.board = site.snakesBoard; else set.layout = 'classic'; }
+        r.st = this.g.newGame(set, players, crypto.getRandomValues(new Uint32Array(1))[0] | 0);
         r.gid = (r.gid || 0) + 1; r.forced = {};
         r.seats.forEach(s => { s.idle = 0; s.offSince = 0; s.left = false; });
         ok(); this.sendLobby(); await this.sendState(); this.register('playing'); return;
@@ -546,6 +588,7 @@ export class Room extends DurableObject {
         const a = d.a && typeof d.a === 'object' ? d.a : {};
         delete a.cheat; delete a.dice;
         if (r.forced && r.forced[i] !== undefined && a.t === 'roll') { this.g.force(a, r.forced[i]); delete r.forced[i]; }
+        else if (r.lucky && r.lucky[i] !== undefined && a.t === 'roll') this.g.force(a, r.lucky[i]);
         const res = this.g.apply(r.st, i, a);
         if (!res.ok) return fail(res.err);
         ok(); await this.sendState(); return;
@@ -631,6 +674,22 @@ export class Room extends DurableObject {
         if (!v) return { ok: false, err: 'Bad dice.' };
         r.forced = r.forced || {}; r.forced[i] = v;
         await this.save(); return { ok: true };
+      }
+      case 'lucky': {
+        if (!live || !st.pl[i]) return { ok: false, err: 'No such player.' };
+        r.lucky = r.lucky || {};
+        if (o.v === null || o.v === undefined || o.v === 'off') { delete r.lucky[i]; await this.save(); return { ok: true, off: true }; }
+        let v = o.v;
+        if (r.game === 'tycoon') v = Array.isArray(v) ? v.slice(0, 2).map(x => Math.max(1, Math.min(6, x | 0))) : null;
+        else if (r.game === 'snakes') v = (Array.isArray(v) ? v : [v]).slice(0, 2).map(x => Math.max(1, Math.min(6, x | 0)));
+        else v = Math.max(1, Math.min(6, (Array.isArray(v) ? v[0] : v) | 0));
+        if (!v) return { ok: false, err: 'Bad dice.' };
+        r.lucky[i] = v; await this.save(); return { ok: true };
+      }
+      case 'turn': {
+        if (!live || !st.pl[i] || st.pl[i].out) return { ok: false, err: 'No such player.' };
+        if (r.game === 'tycoon') return { ok: false, err: 'In Desi Tycoon use "Play this move for them" or "Skip turn" instead.' };
+        st.turn = i; st.phase = 'roll'; st.moves = []; st.sixes = 0; st.ev.push({ id: ++st.eid, k: 'turn', p: i }); break;
       }
       case 'auto': if (!live) return { ok: false, err: 'No game running.' }; if (g.actor(st) < 0) return { ok: false, err: 'Nothing to play.' }; g.bot(st); break;
       case 'skip': if (!live) return { ok: false, err: 'No game running.' }; if (g.skip) g.skip(st); else g.bot(st); break;

@@ -36,5 +36,6 @@ startParty({
   adminMoveLabel: 'Put them on a square',
   adminMoveHtml: (st, seat) => '<input id="adSq" type="number" min="0" max="100" value="' + ((st.pl[seat] && st.pl[seat].pos) || 0) + '" style="width:110px" aria-label="Square (0 = start)"><span style="color:var(--soft)">0 = start, 100 = win</span>',
   adminMoveRead: m => ({ k: 0, to: Math.max(0, Math.min(100, +m.querySelector('#adSq').value | 0)) }),
+  prepare: (set, site) => (set.layout === 'custom' && site.snakesBoard ? Object.assign({}, set, { board: site.snakesBoard }) : set),
   scene: createSnakesScene(colors)
 });

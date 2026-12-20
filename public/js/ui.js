@@ -901,6 +901,7 @@
     var body = '<p style="margin-top:0">Room ' + esc(G.roomCode) + '. Everything here takes effect at once.</p>' +
       '<div class="lbl">Player</div><select id="adSeat" style="width:100%">' + opts + '</select>' +
       '<div class="lbl">Their next roll</div><div class="row">' + dsel('adD1') + dsel('adD2') + '<button class="alt" data-ad="dice">Set roll</button></div>' +
+      '<div class="lbl">Lucky roll (every roll until you switch it off)</div><div class="row">' + dsel('adL1') + dsel('adL2') + '<button class="alt" data-ad="lucky">Switch on</button><button class="alt" data-ad="luckyoff">Switch off</button></div>' +
       '<div class="lbl">Money</div><div class="row"><input id="adAmt" type="number" value="500" style="width:120px"><button class="alt" data-ad="cash">Give</button><button class="alt" data-ad="take">Take</button></div>' +
       '<div class="lbl">Turn</div><div class="row"><button class="alt" data-ad="auto">Play this move for them</button><button class="alt" data-ad="bot">Bot on/off for player</button></div>' +
       '<div class="lbl">Room</div><div class="row"><button class="alt" data-ad="host">Make host</button><button class="alt" data-ad="kick">Remove player</button><button class="alt" data-ad="end">End game</button><button class="red" data-ad="close">Close room</button></div>' +
@@ -910,6 +911,8 @@
       var b = e.target.closest('[data-ad]'); if (!b) return;
       var op = b.dataset.ad, seat = +$('adSeat').value, m = { op: op, seat: seat };
       if (op === 'dice') m.v = [+$('adD1').value, +$('adD2').value];
+      if (op === 'lucky') m.v = [+$('adL1').value, +$('adL2').value];
+      if (op === 'luckyoff') { m.op = 'lucky'; m.v = 'off'; }
       if (op === 'cash' || op === 'take') { m.op = 'cash'; m.amt = (+$('adAmt').value || 0) * (op === 'take' ? -1 : 1); }
       if (op === 'say') m.text = $('adSay').value;
       if (op === 'close' && !confirm('Close this room for everyone?')) return;
@@ -982,7 +985,20 @@
       if (!u) { lobErr('You are offline. Connect to the internet to play online.'); return; }
       G.user = u; myCid = u.id; $('oName').value = u.name;
       $('oAcct').innerHTML = K.Adda.avatar(u.name, u.pic, '#0e5f41', 36) + '<span>' + esc(u.name) + '</span>';
-      if (u.admin) $('adminBtn').classList.remove('hide');
+      if (u.admin) {
+        $('adminBtn').classList.remove('hide');
+        $('settingsBox').insertAdjacentHTML('beforeend', '<div class="row" style="margin-top:10px"><button type="button" class="alt" id="saveDefTy">Save as default for everyone</button><span style="font-size:13px;color:#a9cbbb">Admin: new rooms start with these rules.</span></div>');
+        $('saveDefTy').onclick = function () {
+          fetch('/api/admin/site', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ defaults: { tycoon: readSettings() } }) })
+            .then(function (r) { return r.json(); }).then(function (r) { lobErr(''); toast(r.ok ? 'Saved. New Desi Tycoon rooms start with these rules.' : (r.err || 'Could not save.')); });
+        };
+      }
+      fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
+        var site = (c && c.site) || {};
+        if (site.defaults && site.defaults.tycoon) { applySettingsToForm(site.defaults.tycoon); }
+        if (!u.admin && site.pause && site.pause.on) { $('createBtn').disabled = true; lobErr(site.pause.text || 'Desi Adda is paused for a little while. Please come back later.'); }
+        else if (!u.admin && site.games && site.games.tycoon === false) { $('createBtn').disabled = true; lobErr('Desi Tycoon is switched off right now.'); }
+      }).catch(function () { });
       connect();
       var w = new URLSearchParams(location.search).get('watch');
       if (w && u.admin) G.watch = w.toUpperCase();

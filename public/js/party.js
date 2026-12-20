@@ -94,7 +94,7 @@ export function startParty(game) {
 
   // ---------------- small helpers ----------------
   function toast(t, adm) { const d = document.createElement('div'); d.className = 'toast' + (adm ? ' adm' : ''); d.textContent = t; $('toasts').appendChild(d); setTimeout(() => d.remove(), adm ? 6000 : 3200); }
-  function lobErr(t) { $('lobErr').textContent = t || ''; }
+  function lobErr(t) { $('lobErr').textContent = t || ''; $('lobErr').style.color = ''; }
   let bannerT = 0;
   function banner(t, ms) { const b = $('banner'); b.textContent = t; b.classList.add('on'); clearTimeout(bannerT); bannerT = setTimeout(() => b.classList.remove('on'), ms || 1100); }
   function modal(title, body, buttons, opts) {
@@ -127,6 +127,7 @@ export function startParty(game) {
       else h += `<label class="chk"><input type="checkbox" data-k="${f.k}"${set[f.k] ? ' checked' : ''}${editable ? '' : ' disabled'}><span>${esc(f.label)}<small>${esc(f.hint || '')}</small></span></label>`;
     });
     h += '</div>';
+    if (editable && P.user && P.user.admin) h += '<div class="row" style="margin-top:10px"><button type="button" class="ghost" data-savedef>Save as default for everyone</button><span style="color:var(--soft);font-size:13px">Admin: new rooms start with these rules.</span></div>';
     box.innerHTML = h;
     if (!editable) { box.querySelectorAll('[data-preset]').forEach(b => { b.disabled = true; }); return; }
     const read = () => {
@@ -135,8 +136,17 @@ export function startParty(game) {
       return E.settings(s);
     };
     box.onchange = () => onChange(read());
-    box.onclick = e => { const b = e.target.closest('[data-preset]'); if (!b) return; onChange(E.settings(Object.assign({}, E.settings({}), game.presets[b.dataset.preset].s, { timer: set.timer }))); };
+    box.onclick = e => {
+      if (e.target.closest('[data-savedef]')) { saveDefault(read()); return; }
+      const b = e.target.closest('[data-preset]'); if (!b) return; onChange(E.settings(Object.assign({}, E.settings({}), game.presets[b.dataset.preset].s, { timer: set.timer }))); };
   }
+  function saveDefault(set) {
+    const d = {}; d[game.id] = set;
+    fetch('/api/admin/site', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ defaults: d }) })
+      .then(r => r.json()).then(r => { if (r.ok) { P.site = r.site; toastAny('Saved. New ' + game.title + ' rooms start with these rules.'); } else toastAny(r.err || 'Could not save.'); })
+      .catch(() => toastAny('Could not save. Check your internet.'));
+  }
+  function toastAny(t) { if (!$('hud').classList.contains('hide')) toast(t); else { const el = $('lobErr'); el.textContent = t; el.style.color = 'var(--gold)'; } }
   function presetOn(k, set) { const s = E.settings(Object.assign({}, game.presets[k].s, { timer: set.timer })); return JSON.stringify(s) === JSON.stringify(E.settings(set)); }
 
   // ---------------- lobby: tabs ----------------
@@ -175,7 +185,8 @@ export function startParty(game) {
     Snd.unlock();
     P.mode = 'local';
     const players = P.localSeats.map((s, i) => ({ name: s.name, bot: s.bot, cid: s.bot ? 'bot' + i : 'local' + i, token: s.color }));
-    beginGame(E.newGame(P.localSet, players, (Math.random() * 1e9) | 0), true);
+    const set = game.prepare ? game.prepare(P.localSet, P.site || {}) : P.localSet;
+    beginGame(E.newGame(set, players, (Math.random() * 1e9) | 0), true);
   };
 
   // ---------------- online ----------------
@@ -465,7 +476,8 @@ export function startParty(game) {
       <div class="lbl">Player</div><select id="adSeat" style="width:100%">${opts}</select>
       <div class="lbl">Their next roll</div><div class="row">${dsel}<button class="ghost" data-ad="dice">Set roll</button></div>
       <div class="lbl">${esc(game.adminMoveLabel)}</div><div class="row" id="adMove"></div>
-      <div class="lbl">Turn</div><div class="row"><button class="ghost" data-ad="auto">Play this move for them</button><button class="ghost" data-ad="skip">Skip turn</button><button class="ghost" data-ad="bot">Computer plays for them (on/off)</button></div>
+      <div class="lbl">Lucky number (every roll until you switch it off)</div><div class="row">${dsel.replace(/data-die/g, 'data-lucky')}<button class="ghost" data-ad="lucky">Switch on</button><button class="ghost" data-ad="luckyoff">Switch off</button></div>
+      <div class="lbl">Turn</div><div class="row"><button class="ghost" data-ad="turn">Make it their turn</button><button class="ghost" data-ad="auto">Play this move for them</button><button class="ghost" data-ad="skip">Skip turn</button><button class="ghost" data-ad="bot">Computer plays for them (on/off)</button></div>
       <div class="lbl">Room</div><div class="row"><button class="ghost" data-ad="host">Make host</button><button class="ghost" data-ad="kick">Remove player</button><button class="ghost" data-ad="end">End game</button><button class="danger" data-ad="close">Close room</button></div>
       <div class="lbl">Message to everyone</div><div class="row"><input id="adSay" maxlength="160" style="flex:1" placeholder="Type a message"><button class="ghost" data-ad="say">Send</button></div>`;
     const m = modal('Admin tools', body, [{ label: 'Done', fn: closeModal }]);
@@ -475,6 +487,8 @@ export function startParty(game) {
       const b = e.target.closest('[data-ad]'); if (!b) return;
       const op = b.dataset.ad, seat = +$('adSeat').value, o = { op, seat };
       if (op === 'dice') { const v = [...m.querySelectorAll('[data-die]')].map(s => +s.value); o.v = nd > 1 ? v : v[0]; }
+      if (op === 'lucky') { const v = [...m.querySelectorAll('[data-lucky]')].map(s => +s.value); o.v = nd > 1 ? v : v[0]; }
+      if (op === 'luckyoff') { o.op = 'lucky'; o.v = 'off'; }
       if (op === 'move') Object.assign(o, game.adminMoveRead(m));
       if (op === 'say') o.text = $('adSay').value;
       if (op === 'close' && !confirm('Close this room for everyone?')) return;
@@ -483,7 +497,11 @@ export function startParty(game) {
   };
 
   // ---------------- start ----------------
-  A.gate().then(u => {
+  Promise.all([A.gate(), fetch('/api/config').then(r => r.json()).catch(() => ({}))]).then(([u, cfg]) => {
+    P.site = (cfg && cfg.site) || {};
+    if (P.site.defaults && P.site.defaults[game.id]) P.localSet = E.settings(P.site.defaults[game.id]);
+    return u;
+  }).then(u => {
     if (!u) { lobErr('You are offline. You can still play on this device.'); P.user = { id: 'me', name: 'You', admin: false }; document.querySelector('[data-tab=local]').click(); }
     else P.user = u;
     $('acct').innerHTML = A.avatar(P.user.name, P.user.pic, '#ff2e7e', 36) + '<span>' + esc(P.user.name) + '</span>';
@@ -494,6 +512,9 @@ export function startParty(game) {
     if (u) connect();
     if (hashCode()) $('codeIn').value = hashCode();
     renderRejoin();
+    const st = P.site || {};
+    if (!P.user.admin && st.pause && st.pause.on) { $('createBtn').disabled = true; lobErr(st.pause.text || 'Desi Adda is paused for a little while. Please come back later.'); }
+    else if (!P.user.admin && st.games && st.games[game.id] === false) { $('createBtn').disabled = true; $('localStart').disabled = true; lobErr(game.title + ' is switched off right now.'); }
   });
   game.scene.init($('stage'));
   if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => { }));
