@@ -8,6 +8,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Accounts"] }],
   // GOOGLE_CLIENT_ID: the public "Sign in with Google" client id (empty = guests may play with just a name).
   // ADMIN_EMAIL_HASHES: SHA-256 of the admin's Google email (so the email itself isn't in this public repo).
-  "vars": { "GOOGLE_CLIENT_ID": "", "ADMIN_EMAIL_HASHES": "98340854284e7f209c6f2e1810ecc44e8f09d9a2075101b40ba3c3d5fce461ee" },
+  "vars": { "GOOGLE_CLIENT_ID": "859250608048-5t5mcil5tmk556hvpmu59gf5ebnanbvk.apps.googleusercontent.com", "ADMIN_EMAIL_HASHES": "98340854284e7f209c6f2e1810ecc44e8f09d9a2075101b40ba3c3d5fce461ee" },
   "observability": { "enabled": true }
 }
