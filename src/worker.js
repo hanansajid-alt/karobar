@@ -32,7 +32,7 @@ function tycoonSettings(s) {
 }
 const GAMES = {
   tycoon: {
-    title: 'Desi Tycoon', page: '/tycoon.html', max: 6, tokens: 6, settings: tycoonSettings,
+    title: 'Desi Tycoon', page: '/tycoon', max: 6, tokens: 6, settings: tycoonSettings,
     newGame: (s, p, seed) => E.newGame(s, p, seed), apply: (st, i, a) => E.apply(st, i, a), actor: st => E.actor(st), forfeit: (st, i, w) => E.forfeit(st, i, w),
     bot(st) {
       const who = E.actor(st); if (who < 0) return { ok: false };
@@ -58,8 +58,8 @@ function simpleGame(G, title, page, tokens) {
     bye: n => n + ' left the game.', late: n => n + ' didn\u2019t come back within 2 minutes and leaves the game.'
   };
 }
-GAMES.ludo = simpleGame(LU, 'Ludo', '/ludo.html', 4);
-GAMES.snakes = simpleGame(SN, 'Saanp Seedhi', '/snakes.html', 6);
+GAMES.ludo = simpleGame(LU, 'Ludo', '/ludo', 4);
+GAMES.snakes = simpleGame(SN, 'Saanp Seedhi', '/snakes', 6);
 
 // ---------- Google sign-in ----------
 let JWKS = null, JWKS_AT = 0;

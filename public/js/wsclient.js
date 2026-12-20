@@ -32,8 +32,15 @@
   };
   // drop the connection if creating or joining failed
   KS.prototype._guard = function (cb) {
-    var s = this;
-    return function (r) { if (!r.ok) { s.room = null; s.joinMsg = null; if (s.ws) { s.closing = true; try { s.ws.close(); } catch (x) { } } } if (cb) cb(r); };
+    var s = this, done = false;
+    // if the server doesn't answer in time, say so instead of waiting forever
+    var t = setTimeout(function () { finish({ ok: false, err: 'Can\u2019t connect to the game server right now. Check your internet and try again.' }); }, 12000);
+    function finish(r) {
+      if (done) return; done = true; clearTimeout(t);
+      if (!r.ok) { s.room = null; s.joinMsg = null; if (s.ws) { s.closing = true; try { s.ws.close(); } catch (x) { } } }
+      if (cb) cb(r);
+    }
+    return finish;
   };
   KS.prototype._open = function (code, msg, cb) {
     var s = this;
