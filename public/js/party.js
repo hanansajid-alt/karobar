@@ -109,8 +109,14 @@ export function startParty(game) {
   function closeModal() { $('modals').classList.add('hide'); $('modals').innerHTML = ''; }
   function confirmBox(title, text, yes, label) { modal(title, '<p>' + esc(text) + '</p>', [{ label: 'Cancel', cls: 'ghost', fn: closeModal }, { label: label || 'Yes', cls: 'danger', fn: () => { closeModal(); yes(); } }]); }
   const colorOf = i => { const st = P.st; const c = st && st.pl[i] ? st.pl[i].color : i; return game.colors[c] ? game.colors[c].hex : '#888'; };
-  function activeGame() { try { const a = JSON.parse(localStorage.getItem('da-active') || 'null'); return a && a.game === game.id && Date.now() - a.at < 6 * 3600e3 ? a : null; } catch (e) { return null; } }
-  function setActive(code) { try { if (code) localStorage.setItem('da-active', JSON.stringify({ code, game: game.id, at: Date.now() })); else { const a = activeGame(); if (a) localStorage.removeItem('da-active'); } } catch (e) { } }
+  function activeGame() {
+    try { const a = JSON.parse(localStorage.getItem('da-active') || 'null'); if (a && a.game === game.id && Date.now() - a.at < 6 * 3600e3) return a; } catch (e) { }
+    // the server remembers your game too, so a new phone can rejoin it
+    const sa = P.user && P.user.active;
+    return sa && sa.game === game.id && !P.skipServerActive ? { code: sa.code, game: sa.game, at: sa.at } : null;
+  }
+  function setActive(code) {
+    if (!code) P.skipServerActive = true; try { if (code) localStorage.setItem('da-active', JSON.stringify({ code, game: game.id, at: Date.now() })); else { const a = activeGame(); if (a) localStorage.removeItem('da-active'); } } catch (e) { } }
   function clock(dl) { const t = Math.max(0, Math.ceil((dl - Date.now()) / 1000)); return Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2); }
   setInterval(() => {
     document.querySelectorAll('.cd[data-dl]').forEach(el => { el.textContent = clock(+el.dataset.dl); });
@@ -352,7 +358,10 @@ export function startParty(game) {
     }
     if (e.k === 'win') { Snd.win(); banner(e.text, 2400); }
     if (fast) { if (game.scene.fast) game.scene.fast(e); return; }
-    await game.scene.play(e, st, { sound: Snd, banner });
+    // the admin's own clip for this moment replaces the normal sound
+    const key = game.soundKey ? game.soundKey(e, st) : null;
+    const sound = key && Snd.fx(key) ? Snd.silent : Snd;
+    await game.scene.play(e, st, { sound, banner });
   }
   function localBots() {
     if (P.mode !== 'local' || !P.st || P.st.phase === 'over') return;
@@ -499,6 +508,7 @@ export function startParty(game) {
   // ---------------- start ----------------
   Promise.all([A.gate(), fetch('/api/config').then(r => r.json()).catch(() => ({}))]).then(([u, cfg]) => {
     P.site = (cfg && cfg.site) || {};
+    if (Snd.setCustom) Snd.setCustom(P.site.sounds || {});
     if (P.site.defaults && P.site.defaults[game.id]) P.localSet = E.settings(P.site.defaults[game.id]);
     return u;
   }).then(u => {

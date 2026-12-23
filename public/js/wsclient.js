@@ -1,8 +1,41 @@
 /* Minimal WebSocket client with the same emit/on shape the UI uses (for the Cloudflare server).
    One connection per room; reconnects by itself and rejoins the room. */
 (function () {
+  // Backup connection for networks that block live connections (some Wi-Fi, VPNs and data savers):
+  // the same messages over plain web requests. It looks like a WebSocket to the code below.
+  function PollSock(room) {
+    var p = this; p.readyState = 0; p.room = room; p.cid = null; p.out = []; p.busy = false;
+    fetch('/api/poll/open?room=' + encodeURIComponent(room), { method: 'POST', credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+      .then(function (j) { if (p.readyState !== 0) return; p.cid = j.cid; p.readyState = 1; if (p.onopen) p.onopen(); p._recv(); p._flush(); })
+      .catch(function () { p._die(); });
+  }
+  PollSock.prototype._q = function (what) { return '/api/poll/' + what + '?room=' + encodeURIComponent(this.room) + '&cid=' + encodeURIComponent(this.cid); };
+  PollSock.prototype.send = function (m) { if (this.readyState !== 1) return; this.out.push(m); this._flush(); };
+  PollSock.prototype._flush = function () {
+    var p = this; if (p.busy || !p.out.length || p.readyState !== 1) return;
+    p.busy = true; var batch = p.out.splice(0, 30);
+    fetch(p._q('send'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(batch), credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw r.status; })
+      .catch(function () { p._die(); })
+      .then(function () { p.busy = false; p._flush(); });
+  };
+  PollSock.prototype._recv = function () {
+    var p = this; if (p.readyState !== 1) return;
+    fetch(p._q('recv'), { cache: 'no-store', credentials: 'same-origin' })
+      .then(function (r) { if (!r.ok) throw r.status; return r.json(); })
+      .then(function (list) { (list || []).forEach(function (m) { if (p.readyState === 1 && p.onmessage) p.onmessage({ data: m }); }); p._recv(); })
+      .catch(function () { p._die(); });
+  };
+  PollSock.prototype._die = function () { if (this.readyState === 3) return; this.readyState = 3; var p = this; setTimeout(function () { if (p.onclose) p.onclose(); }, 0); };
+  PollSock.prototype.close = function () {
+    if (this.readyState === 1 && this.cid) { try { fetch(this._q('close'), { method: 'POST', credentials: 'same-origin', keepalive: true }); } catch (x) { } }
+    this._die();
+  };
+
   function KS() {
-    this.h = {}; this.pid = null; this.room = null; this.joinMsg = null; this.ws = null; this.n = 0; this.cbs = {}; this.tries = 0;
+    this.h = {}; this.pid = null; this.room = null; this.joinMsg = null; this.ws = null; this.n = 0; this.cbs = {}; this.tries = 0; this.openFails = 0;
+    try { this.poll = sessionStorage.getItem('da-poll') === '1'; } catch (x) { this.poll = false; }
     var s = this; setTimeout(function () { s._fire('connect'); }, 0);
     // keep the connection alive and notice dead ones quickly
     setInterval(function () {
@@ -34,7 +67,7 @@
   KS.prototype._guard = function (cb) {
     var s = this, done = false;
     // if the server doesn't answer in time, say so instead of waiting forever
-    var t = setTimeout(function () { finish({ ok: false, err: 'Can\u2019t connect to the game server right now. Check your internet and try again.' }); }, 12000);
+    var t = setTimeout(function () { finish({ ok: false, err: 'Can\u2019t connect to the game server right now. Check your internet and try again.' }); }, 25000);
     function finish(r) {
       if (done) return; done = true; clearTimeout(t);
       if (!r.ok) { s.room = null; s.joinMsg = null; if (s.ws) { s.closing = true; try { s.ws.close(); } catch (x) { } } }
@@ -52,10 +85,16 @@
   };
   KS.prototype._connect = function (first, cb) {
     var s = this; s.closing = false;
-    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    var ws = new WebSocket(proto + '//' + location.host + '/ws?room=' + encodeURIComponent(s.room) + '&pid=' + encodeURIComponent(s.pid));
+    var proto = location.protocol === 'https:' ? 'wss:' : 'ws:', ws, opened = false;
+    if (s.poll) ws = new PollSock(s.room);
+    else {
+      ws = new WebSocket(proto + '//' + location.host + '/ws?room=' + encodeURIComponent(s.room) + '&pid=' + encodeURIComponent(s.pid));
+      // a live connection that doesn't open in time is probably blocked by the network
+      setTimeout(function () { if (!opened && s.ws === ws) { try { ws.close(); } catch (x) { } } }, 5000);
+    }
     s.ws = ws;
     ws.onopen = function () {
+      opened = true; s.openFails = 0;
       s.lastMsg = Date.now();
       var again = s.tries > 0 || s.dropped; s.tries = 0; s.dropped = false;
       if (first) s._send(first, cb); else if (s.joinMsg) s._send(s.joinMsg);
@@ -72,11 +111,15 @@
       if (s.ws !== ws) return;
       s.ws = null;
       if (s.closing || !s.room) return;
+      // live connection blocked twice in a row: use the backup connection from now on
+      if (!opened && !s.poll && ++s.openFails >= 2) { s.poll = true; try { sessionStorage.setItem('da-poll', '1'); } catch (x) { } s.tries = 0; s._connect(first, cb); return; }
+      if (!opened && first && cb) { /* keep the first message for the retry */ }
       s.dropped = true;
       s._fire('disconnect');
       var wait = s.tries === 0 ? 250 : Math.min(8000, 500 * Math.pow(2, s.tries));
       s.tries++;
-      setTimeout(function () { if (!s.ws && s.room) s._connect(null); }, wait);
+      var again = !opened ? first : null, againCb = !opened ? cb : null;
+      setTimeout(function () { if (!s.ws && s.room) s._connect(again, againCb); }, wait);
     };
     ws.onerror = function () { };
   };

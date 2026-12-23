@@ -288,6 +288,7 @@ export function createSnakesScene(colors) {
       m.rotation.set(0, 0, 0);
       return;
     }
+    if (e.k === 'finish') { const w = sq(100); stage.confetti(new THREE.Vector3(w.x, TOP, w.z), .7); fx.sound.home(); fx.banner(e.text.split('! ')[1] || 'Finished!', 1400); await new Promise(r => setTimeout(r, 900)); place(st); return; }
     if (e.k === 'win') { stage.overview(); const w = sq(100); stage.confetti(new THREE.Vector3(w.x, TOP, w.z), 1.4); return; }
     if (e.k === 'nomove') { fx.banner(e.text.length < 30 ? e.text : 'No move', 1000); await new Promise(r => setTimeout(r, 700)); return; }
     if (e.k === 'set' || e.k === 'leave') { place(st); return; }

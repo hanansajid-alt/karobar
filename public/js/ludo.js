@@ -53,5 +53,6 @@ startParty({
     return '<select id="adTok">' + p.toks.map((t, k) => '<option value="' + k + '">Token ' + (k + 1) + '</option>').join('') + '</select><select id="adPos">' + pos + '</select>';
   },
   adminMoveRead: m => ({ k: +m.querySelector('#adTok').value, to: +m.querySelector('#adPos').value }),
+  soundKey: e => e.k === 'roll' && e.v === 6 ? 'lu_six' : e.k === 'cap' ? 'lu_capture' : (e.k === 'move' && e.path && e.path[e.path.length - 1] === L.HOME) ? 'lu_home' : null,
   scene: createLudoScene(colors)
 });

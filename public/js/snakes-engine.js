@@ -16,7 +16,7 @@
     b.snakes.slice(0, 20).forEach(function (p) { var x = pair(p, false); if (x) out.snakes.push(x); });
     return out.snakes.length + out.ladders.length ? out : null;
   }
-  var DEFAULTS = { layout: 'classic', finish: 'exact', six: true, triple: true, startOn: 'any', dice: 1, bump: false, timer: 0 };
+  var DEFAULTS = { layout: 'classic', finish: 'exact', six: true, triple: true, startOn: 'any', dice: 1, bump: false, ranks: false, timer: 0 };
   function settings(s) {
     s = s || {}; var o = {};
     o.layout = LAYOUTS[s.layout] ? s.layout : 'classic';
@@ -24,7 +24,7 @@
     o.startOn = ['any', '6', '1'].indexOf(String(s.startOn)) >= 0 ? String(s.startOn) : 'any';
     o.dice = +s.dice === 2 ? 2 : 1;
     ['six', 'triple'].forEach(function (k) { o[k] = s[k] === undefined ? DEFAULTS[k] : !!s[k]; });
-    o.bump = !!s.bump;
+    o.bump = !!s.bump; o.ranks = !!s.ranks;
     o.timer = [0, 10, 15, 30].indexOf(+s.timer) >= 0 ? +s.timer : 0;
     if (o.layout === 'custom') { var b = checkBoard(s.board); if (b) o.board = b; }
     return o;
@@ -65,7 +65,7 @@
   }
   function newGame(set, players, seed) {
     set = settings(set);
-    var st = { game: 'snakes', set: set, rs: (seed >>> 0) || 7654321, eid: 0, ev: [], phase: 'roll', turn: 0, dice: [], sixes: 0, winner: -1, round: 1 };
+    var st = { game: 'snakes', set: set, rs: (seed >>> 0) || 7654321, eid: 0, ev: [], phase: 'roll', turn: 0, dice: [], sixes: 0, winner: -1, round: 1, rank: [] };
     var lay = makeLayout(st, set.layout); st.ladders = lay.ladders; st.snakes = lay.snakes;
     var used = {}, cols = players.map(function (p) { var c = +p.token; if (c >= 0 && c < 6 && !used[c]) { used[c] = 1; return c; } return -1; });
     cols = cols.map(function (c) { if (c >= 0) return c; for (var x = 0; x < 6; x++) if (!used[x]) { used[x] = 1; return x; } return 0; });
@@ -79,7 +79,7 @@
     if (!again) {
       st.sixes = 0;
       var n = st.pl.length, i = st.turn;
-      for (var k = 0; k < n; k++) { i = (i + 1) % n; if (!st.pl[i].out) break; }
+      for (var k = 0; k < n; k++) { i = (i + 1) % n; if (!st.pl[i].out && !st.pl[i].done) break; }
       if (i <= st.turn) st.round++;
       st.turn = i;
     }
@@ -94,9 +94,20 @@
   function over(st, w) { st.phase = 'over'; st.winner = w; ev(st, { k: 'win', p: w, ps: w >= 0 ? [w] : [], text: (w >= 0 ? st.pl[w].n : 'Nobody') + ' wins!' }); return true; }
   function checkEnd(st) {
     if (st.phase === 'over') return true;
-    var live = st.pl.map(function (p, i) { return i; }).filter(function (i) { return !st.pl[i].out; });
-    if (live.length <= 1) return over(st, live.length ? live[0] : -1);
+    var live = st.pl.map(function (p, i) { return i; }).filter(function (i) { return !st.pl[i].out && !st.pl[i].done; });
+    if (st.rank.length && !st.set.ranks) return over(st, st.rank[0]);
+    if (live.length <= 1) {
+      if (live.length === 1 && st.rank.length) st.rank.push(live[0]); // the last one left takes the last place
+      return over(st, st.rank.length ? st.rank[0] : (live.length ? live[0] : -1));
+    }
     return false;
+  }
+  var PLACE = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+  // someone reached 100
+  function finish(st, p) {
+    var pl = st.pl[p]; if (pl.done) return;
+    pl.done = true; st.rank.push(p);
+    ev(st, { k: 'finish', p: p, place: st.rank.length, text: pl.n + ' reached 100! ' + PLACE[st.rank.length - 1] + ' place.' });
   }
 
   function apply(st, p, a) {
@@ -131,10 +142,10 @@
       var f = pl.pos; pl.pos = j.to;
       ev(st, { k: j.k, p: p, i: j.i, from: f, to: j.to, text: j.k === 'ladder' ? pl.n + ' climbs a ladder to ' + j.to + '!' : pl.n + ' got bitten! Down to ' + j.to + '.' });
     }
-    if (pl.pos === 100) return over(st, p), { ok: true };
+    if (pl.pos === 100) { finish(st, p); if (checkEnd(st)) return { ok: true }; nextTurn(st, false); return { ok: true }; }
     // bump other players back to the start
     if (st.set.bump && pl.pos > 0) st.pl.forEach(function (o, q) {
-      if (q !== p && !o.out && o.pos === pl.pos) { o.pos = 0; if (st.set.startOn !== 'any') o.started = false; ev(st, { k: 'bump', p: q, by: p, from: pl.pos, text: pl.n + ' knocked ' + o.n + ' back to the start!' }); }
+      if (q !== p && !o.out && !o.done && o.pos === pl.pos) { o.pos = 0; if (st.set.startOn !== 'any') o.started = false; ev(st, { k: 'bump', p: q, by: p, from: pl.pos, text: pl.n + ' knocked ' + o.n + ' back to the start!' }); }
     });
     nextTurn(st, st.set.six && six);
     return { ok: true };
@@ -152,7 +163,7 @@
     var pl = st.pl[p]; to = to | 0; if (!pl || pl.out || st.phase === 'over' || to < 0 || to > 100) return false;
     var from = pl.pos; pl.pos = to; pl.started = pl.started || to > 0;
     ev(st, { k: 'set', p: p, from: from, to: to });
-    if (to === 100) over(st, p);
+    if (to === 100) { finish(st, p); if (!checkEnd(st) && st.turn === p) nextTurn(st, false); }
     return true;
   }
   function end(st, why) { if (st.phase === 'over') return false; ev(st, { k: 'msg', text: why || 'The game was ended.' }); return over(st, -1); }

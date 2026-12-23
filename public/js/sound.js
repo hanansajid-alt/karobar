@@ -42,4 +42,33 @@
     hiss: function () { noise(0.7, 0.35); tone(300, 0.6, 'sine', 0.04, 90); },
     home: function () { [784, 988, 1175].forEach(function (f, i) { setTimeout(function () { tone(f, 0.18, 'sine', 0.07); }, i * 90); }); }
   };
+  // ---------- the admin's own clips (uploaded in the Admin panel) ----------
+  var custom = {}, buffers = {}, loading = {}, playing = null;
+  function load(key) {
+    var v = custom[key], c = ac(); if (!v || !c || buffers[key + ':' + v] || loading[key + ':' + v]) return;
+    loading[key + ':' + v] = 1;
+    fetch('/api/sound/' + key + '?v=' + v).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
+      .then(function (b) { return new Promise(function (res, rej) { c.decodeAudioData(b, res, rej); }); })
+      .then(function (buf) { buffers[key + ':' + v] = buf; }).catch(function () { });
+  }
+  // map of key -> version; clips download in the background
+  K.Sound.setCustom = function (map) { custom = map || {}; Object.keys(custom).forEach(load); };
+  // play the clip for this moment; false if there is none (then the normal sound plays)
+  K.Sound.fx = function (key) {
+    if (!key || !custom[key]) return false;
+    if (!on) return true;
+    var c = ac(), buf = buffers[key + ':' + custom[key]];
+    if (!c || !buf) { load(key); return false; }
+    try {
+      if (playing) { try { playing.stop(); } catch (e) { } }
+      var src = c.createBufferSource(), g = c.createGain();
+      src.buffer = buf; g.gain.value = 0.9; src.connect(g); g.connect(c.destination);
+      src.start(); src.stop(c.currentTime + Math.min(15, buf.duration)); playing = src;
+      src.onended = function () { if (playing === src) playing = null; };
+    } catch (e) { return false; }
+    return true;
+  };
+  // the same moments in every game
+  ['dice', 'win', 'turn'].forEach(function (k) { var orig = K.Sound[k]; K.Sound[k] = function () { if (!K.Sound.fx(k)) return orig.apply(K.Sound, arguments); }; });
+  K.Sound.silent = {}; Object.keys(K.Sound).forEach(function (k) { if (typeof K.Sound[k] === 'function') K.Sound.silent[k] = function () { }; });
 })();

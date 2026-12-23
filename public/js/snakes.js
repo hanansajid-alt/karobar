@@ -24,18 +24,22 @@ startParty({
     { k: 'timer', type: 'sel', label: 'Time for each turn', opts: [[0, 'No limit'], [10, '10 seconds'], [15, '15 seconds'], [30, '30 seconds']] },
     { k: 'six', type: 'chk', label: 'Roll again on a 6', hint: 'A 6 gives you another turn.' },
     { k: 'triple', type: 'chk', label: 'Three 6s end your turn', hint: 'Three 6s in a row and your turn is over.' },
-    { k: 'bump', type: 'chk', label: 'Knock players back', hint: 'Land on someone and they go back to the start.' }
+    { k: 'bump', type: 'chk', label: 'Knock players back', hint: 'Land on someone and they go back to the start.' },
+    { k: 'ranks', type: 'chk', label: 'Play for every place', hint: 'After the winner, keep playing for 2nd, 3rd and the rest.' }
   ],
   rules: set => `<p>Take turns rolling ${set.dice === 2 ? 'two dice' : 'the die'} and move that many squares. ${set.startOn === 'any' ? '' : 'You need a ' + set.startOn + ' to get on the board. '}Land at the foot of a <b>seedhi</b> (ladder) and you climb it; land on a <b>saanp</b>'s head and you slide down to its tail.</p>
+    ${set.ranks ? '<p><b>Play for every place:</b> the first to 100 wins, then everyone else keeps playing for 2nd, 3rd and so on.</p>' : ''}
     <p>${set.finish === 'exact' ? 'You need the exact number to land on 100.' : set.finish === 'bounce' ? 'If you overshoot 100 you bounce back by the extra squares.' : 'Any roll that reaches 100 wins.'}${set.six ? ' A 6 gives another turn.' : ''}${set.triple ? ' Three 6s in a row end your turn.' : ''}${set.bump ? ' Land on another player and they go back to the start.' : ''}</p>
     <p>Lost your connection? You have 2 minutes to come back: open the game again and you return to your seat. Pressing Leave takes you out straight away.</p>`,
-  chip: (st, i) => { const p = st.pl[i]; return p.out ? 'left' : p.pos ? 'Square ' + p.pos : (p.started ? 'At the start' : 'Waiting to start'); },
+  chip: (st, i) => { const p = st.pl[i], r = (st.rank || []).indexOf(i); return p.out ? 'left' : r >= 0 ? ['1st', '2nd', '3rd', '4th', '5th', '6th'][r] + ' place' : p.pos ? 'Square ' + p.pos : (p.started ? 'At the start' : 'Waiting to start'); },
+  results: st => st.rank && st.rank.length > 1 ? '<p style="text-align:center;font-weight:700">' + st.rank.map((i, n) => ['1st', '2nd', '3rd', '4th', '5th', '6th'][n] + ': ' + K.Adda.esc(st.pl[i].n)).join('<br>') + '</p>' : '',
   winners: st => [st.winner],
   diceCount: st => st.set.dice,
   actions: (st, seat, api) => ({ msg: 'Your turn. Roll the ' + (st.set.dice === 2 ? 'dice' : 'die') + '!', buttons: [{ label: 'Roll', cls: 'roll', fn: () => api.dispatch({ t: 'roll' }) }] }),
   adminMoveLabel: 'Put them on a square',
   adminMoveHtml: (st, seat) => '<input id="adSq" type="number" min="0" max="100" value="' + ((st.pl[seat] && st.pl[seat].pos) || 0) + '" style="width:110px" aria-label="Square (0 = start)"><span style="color:var(--soft)">0 = start, 100 = win</span>',
   adminMoveRead: m => ({ k: 0, to: Math.max(0, Math.min(100, +m.querySelector('#adSq').value | 0)) }),
+  soundKey: e => e.k === 'roll' && e.v.indexOf(6) >= 0 ? 'sn_six' : e.k === 'snake' ? 'sn_snake' : e.k === 'ladder' ? 'sn_ladder' : e.k === 'finish' ? 'sn_finish' : null,
   prepare: (set, site) => (set.layout === 'custom' && site.snakesBoard ? Object.assign({}, set, { board: site.snakesBoard }) : set),
   scene: createSnakesScene(colors)
 });

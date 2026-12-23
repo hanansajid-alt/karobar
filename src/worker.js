@@ -16,6 +16,9 @@ const GRACE_MS = 120000; // a player who drops out has 2 minutes to come back
 const IDLE_ROOM_MS = 1000 * 60 * 60 * 24 * 3; // forget rooms nobody has touched for 3 days
 const SESSION_DAYS = 90;
 
+// moments in the games that can play the admin's own sound clip
+const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish'];
+const SOUND_MAX = 1500000;
 // settings the admin can change from the Admin panel (stored in the Accounts object)
 const SITE_DEFAULTS = { tagline: '', games: { ludo: true, snakes: true, tycoon: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
 function cleanSite(x, old) {
@@ -102,6 +105,12 @@ async function verifyGoogle(token, clientId) {
   return body;
 }
 
+function idHeaders(req, u) {
+  const h = new Headers(req.headers);
+  ['x-da-uid', 'x-da-name', 'x-da-pic', 'x-da-admin'].forEach(k => h.delete(k));
+  h.set('x-da-uid', u.id); h.set('x-da-name', encodeURIComponent(u.name)); h.set('x-da-pic', encodeURIComponent(u.pic || '')); h.set('x-da-admin', u.admin ? '1' : '0');
+  return h;
+}
 function cookie(req, name) { const m = (req.headers.get('Cookie') || '').match(new RegExp('(?:^|;\\s*)' + name + '=([^;]+)')); return m ? decodeURIComponent(m[1]) : ''; }
 function sessionCookie(url, token, maxAge) {
   return 'da_s=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + maxAge + (url.protocol === 'https:' ? '; Secure' : '');
@@ -121,20 +130,37 @@ export default {
     if (isApi && req.method === 'POST') { const o = req.headers.get('Origin'); if (o && o !== url.origin) return json({ ok: false, err: 'Bad origin' }, 403); }
     const me = async () => { const t = cookie(req, 'da_s'); return t ? acc.check(t) : null; };
 
-    if (path === '/api/config') return json({ googleClientId: clientId, guests: guestsAllowed, announce: await acc.getAnnounce(), site });
+    if (path === '/api/config') return json({ googleClientId: clientId, guests: guestsAllowed, announce: await acc.getAnnounce(), site: Object.assign({}, site, { sounds: await acc.soundIndex() }) });
+    if (path.startsWith('/api/sound/')) {
+      const key = path.slice(11); if (!SOUND_KEYS.includes(key)) return new Response('Not found', { status: 404 });
+      const snd = await acc.soundGet(key); if (!snd) return new Response('Not found', { status: 404 });
+      return new Response(snd.data, { headers: { 'content-type': snd.mime, 'cache-control': url.searchParams.get('v') ? 'public, max-age=31536000, immutable' : 'no-cache' } });
+    }
     if (path === '/auth/google' && req.method === 'POST') {
       if (!clientId) return json({ ok: false, err: 'Google sign-in is not set up yet.' }, 400);
       let body = {}; try { body = await req.json(); } catch (e) { }
       let g; try { g = await verifyGoogle(body.credential, clientId); } catch (e) { return json({ ok: false, err: 'Google sign-in failed. Please try again.' }, 401); }
-      const r = await acc.google({ sub: String(g.sub), email: g.email_verified ? String(g.email || '').toLowerCase() : '', name: clean(g.given_name || g.name, 20), pic: String(g.picture || '').slice(0, 300) });
+      const r = await acc.google({ sub: String(g.sub), email: g.email_verified ? String(g.email || '').toLowerCase() : '', name: clean((g.given_name && g.given_name.length > 1 ? g.given_name : g.name) || g.given_name, 14), pic: String(g.picture || '').slice(0, 300) });
       if (r.banned) return json({ ok: false, err: 'This account is blocked.' }, 403);
       return json({ ok: true, user: r.user }, 200, { 'Set-Cookie': sessionCookie(url, r.token, SESSION_DAYS * 86400) });
     }
     if (path === '/auth/guest' && req.method === 'POST') {
       if (!guestsAllowed) return json({ ok: false, err: 'Please sign in with Google.' }, 403);
       let body = {}; try { body = await req.json(); } catch (e) { }
-      const name = clean(body.name, 14); if (!name) return json({ ok: false, err: 'Type your name.' }, 400);
-      const r = await acc.guest(name);
+      const name = clean(body.name, 14), pw = String(body.password || '');
+      if (name.length < 2) return json({ ok: false, err: 'Type a name of at least 2 letters.' }, 400);
+      if (pw.length < 4 || pw.length > 64) return json({ ok: false, err: 'Pick a password of at least 4 characters.' }, 400);
+      const r = await acc.guest(name, pw);
+      if (r.err) return json({ ok: false, err: r.err }, 400);
+      return json({ ok: true, user: r.user, created: !!r.created }, 200, { 'Set-Cookie': sessionCookie(url, r.token, SESSION_DAYS * 86400) });
+    }
+    // sign in on another device with a short code made on a device that is already signed in
+    if (path === '/auth/link' && req.method === 'POST') {
+      let body = {}; try { body = await req.json(); } catch (e) { }
+      const code = clean(body.code, 12).toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const r = code.length === 8 ? await acc.linkUse(code) : null;
+      if (!r) return json({ ok: false, err: 'That code is wrong or has expired. Make a new one on your other device.' }, 400);
+      if (r.banned) return json({ ok: false, err: 'This account is blocked.' }, 403);
       return json({ ok: true, user: r.user }, 200, { 'Set-Cookie': sessionCookie(url, r.token, SESSION_DAYS * 86400) });
     }
     if (path === '/auth/logout' && req.method === 'POST') { const t = cookie(req, 'da_s'); if (t) await acc.logout(t); return json({ ok: true }, 200, { 'Set-Cookie': sessionCookie(url, '', 0) }); }
@@ -144,8 +170,10 @@ export default {
       const u = await me(); if (!u) return json({ ok: false }, 401);
       let body = {}; try { body = await req.json(); } catch (e) { }
       const name = clean(body.name, 14); if (!name) return json({ ok: false, err: 'Type a name.' }, 400);
-      return json({ ok: true, user: await acc.setName(u.id, name) });
+      const r = await acc.setName(u.id, name);
+      return r.err ? json({ ok: false, err: r.err }, 400) : json({ ok: true, user: r });
     }
+    if (path === '/api/link/new' && req.method === 'POST') { const u = await me(); if (!u || u.banned) return json({ ok: false, err: 'Please sign in first.' }, 401); return json({ ok: true, code: await acc.linkNew(u.id), minutes: 10 }); }
     if (path === '/api/new' && req.method === 'POST') {
       const u = await me(); if (!u || u.banned) return json({ ok: false, err: 'Please sign in first.' }, 401);
       if (site.pause.on && !u.admin) return json({ ok: false, err: site.pause.text || 'Desi Adda is paused for a little while. Please try again later.' }, 503);
@@ -159,14 +187,26 @@ export default {
     }
     if (path.startsWith('/api/admin/')) {
       const u = await me(); if (!u || !u.admin) return json({ ok: false, err: 'Admins only.' }, 403);
-      let body = {}; if (req.method === 'POST') { try { body = await req.json(); } catch (e) { } }
       const what = path.slice(11);
+      if (what === 'sound' && req.method === 'POST') {
+        const key = url.searchParams.get('key'), mime = (req.headers.get('content-type') || '').split(';')[0].trim();
+        if (!SOUND_KEYS.includes(key)) return json({ ok: false, err: 'Unknown game moment.' }, 400);
+        if (!/^audio\/[a-z0-9.+-]+$/i.test(mime)) return json({ ok: false, err: 'Pick an audio file (mp3, m4a, wav or ogg).' }, 400);
+        const data = await req.arrayBuffer();
+        if (!data.byteLength) return json({ ok: false, err: 'That file is empty.' }, 400);
+        if (data.byteLength > SOUND_MAX) return json({ ok: false, err: 'That file is too big. Use a clip under 1.5 MB (about 15 seconds).' }, 400);
+        await acc.soundPut(key, mime, data, clean(url.searchParams.get('name'), 60));
+        return json({ ok: true });
+      }
+      let body = {}; if (req.method === 'POST') { try { body = await req.json(); } catch (e) { } }
       if (what === 'stats') return json(await acc.adminStats());
       if (what === 'users') return json(await acc.adminUsers(clean(url.searchParams.get('q'), 60)));
       if (what === 'user' && req.method === 'POST') { if (body.uid === u.id && (body.banned || body.admin === false || body.remove)) return json({ ok: false, err: 'You can\u2019t do that to yourself.' }); return json(await acc.adminSetUser(clean(body.uid, 40), body)); }
       if (what === 'rooms') return json(await acc.adminRooms());
       if (what === 'announce' && req.method === 'POST') { await acc.setAnnounce(clean(body.text, 200)); return json({ ok: true }); }
       if (what === 'site' && req.method === 'POST') return json({ ok: true, site: await acc.setSite(body) });
+      if (what === 'sounds') return json({ ok: true, sounds: await acc.soundList() });
+      if (what === 'sound-delete' && req.method === 'POST') { await acc.soundDel(String(body.key || '')); return json({ ok: true }); }
       if (what === 'broadcast' && req.method === 'POST') {
         const text = clean(body.text, 160); if (!text) return json({ ok: false, err: 'Type a message.' });
         const rooms = (await acc.adminRooms()).rooms.filter(r => r.status !== 'finished');
@@ -179,16 +219,21 @@ export default {
       }
       return json({ ok: false, err: 'Unknown' }, 404);
     }
+    // the same game messages over plain web requests, for networks that block live connections
+    if (path.startsWith('/api/poll/')) {
+      const code = clean(url.searchParams.get('room'), 5).toUpperCase();
+      if (!/^[A-Z0-9]{5}$/.test(code)) return json({ ok: false, err: 'Bad room code' }, 400);
+      const u = await me();
+      if (!u || u.banned) return json({ ok: false, err: 'Please sign in' }, 401);
+      return env.ROOMS.getByName(code).fetch(new Request(req, { headers: idHeaders(req, u) }));
+    }
     if (path === '/ws') {
       if (req.headers.get('Upgrade') !== 'websocket') return new Response('Expected a WebSocket', { status: 426 });
       const code = clean(url.searchParams.get('room'), 5).toUpperCase();
       if (!/^[A-Z0-9]{5}$/.test(code)) return new Response('Bad room code', { status: 400 });
       const u = await me();
       if (!u || u.banned) return new Response('Please sign in', { status: 401 });
-      const h = new Headers(req.headers);
-      ['x-da-uid', 'x-da-name', 'x-da-pic', 'x-da-admin'].forEach(k => h.delete(k));
-      h.set('x-da-uid', u.id); h.set('x-da-name', encodeURIComponent(u.name)); h.set('x-da-pic', encodeURIComponent(u.pic || '')); h.set('x-da-admin', u.admin ? '1' : '0');
-      return env.ROOMS.getByName(code).fetch(new Request(req, { headers: h }));
+      return env.ROOMS.getByName(code).fetch(new Request(req, { headers: idHeaders(req, u) }));
     }
     if (isApi) return json({ ok: false, err: 'Not found' }, 404);
     return env.ASSETS.fetch(req);
@@ -203,7 +248,13 @@ export class Accounts extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS users(id TEXT PRIMARY KEY, email TEXT, name TEXT, pic TEXT, admin INTEGER DEFAULT 0, banned INTEGER DEFAULT 0, guest INTEGER DEFAULT 0, created INTEGER, last INTEGER, played INTEGER DEFAULT 0, won INTEGER DEFAULT 0, stats TEXT DEFAULT '{}');
       CREATE TABLE IF NOT EXISTS sessions(h TEXT PRIMARY KEY, uid TEXT, exp INTEGER);
       CREATE TABLE IF NOT EXISTS rooms(code TEXT PRIMARY KEY, game TEXT, info TEXT, updated INTEGER);
-      CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);`);
+      CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT);
+      CREATE TABLE IF NOT EXISTS links(code TEXT PRIMARY KEY, uid TEXT, exp INTEGER);
+      CREATE TABLE IF NOT EXISTS sounds(key TEXT PRIMARY KEY, mime TEXT, data BLOB, name TEXT, size INTEGER, at INTEGER);`);
+    // newer columns (added when missing): current game, guest login name and password, wrong-password lockout
+    ['active TEXT', 'uname TEXT', 'pw TEXT', 'fails INTEGER DEFAULT 0', 'lock INTEGER DEFAULT 0'].forEach(c => { try { this.sql.exec('ALTER TABLE users ADD COLUMN ' + c); } catch (e) { } });
+    // a guest name can only belong to one player
+    try { this.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS guest_names ON users(uname) WHERE guest=1 AND uname IS NOT NULL'); } catch (e) { }
     this.adminHashes = String(env.ADMIN_EMAIL_HASHES || '').split(',').map(s => s.trim()).filter(Boolean);
   }
   one(q, ...a) { const r = this.sql.exec(q, ...a).toArray(); return r[0] || null; }
@@ -213,7 +264,9 @@ export class Accounts extends DurableObject {
     if (!admin && u.email && this.adminHashes.length) admin = this.adminHashes.includes(await sha256(u.email));
     if (!admin && u.guest && this.env.DEV_ADMIN_NAME && u.name === this.env.DEV_ADMIN_NAME) admin = true;
     let stats = {}; try { stats = JSON.parse(u.stats || '{}'); } catch (e) { }
-    return { id: u.id, name: u.name, pic: u.pic || '', email: u.email || '', admin, banned: !!u.banned, guest: !!u.guest, played: u.played || 0, won: u.won || 0, stats };
+    let active = null; try { active = u.active ? JSON.parse(u.active) : null; } catch (e) { }
+    if (active && Date.now() - (active.at || 0) > 12 * 3600e3) active = null;
+    return { id: u.id, name: u.name, pic: u.pic || '', email: u.email || '', admin, banned: !!u.banned, guest: !!u.guest, played: u.played || 0, won: u.won || 0, stats, active };
   }
   async newSession(uid) {
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
@@ -231,10 +284,31 @@ export class Accounts extends DurableObject {
     if (u.banned) return { banned: true };
     return { token: await this.newSession(id), user: await this.view(u) };
   }
-  async guest(name) {
-    const id = 'u' + hex(crypto.getRandomValues(new Uint8Array(9))), now = Date.now();
-    this.sql.exec('INSERT INTO users(id,email,name,pic,guest,created,last) VALUES(?,?,?,?,?,?,?)', id, '', name, '', 1, now, now);
-    return { token: await this.newSession(id), user: await this.view(this.one('SELECT * FROM users WHERE id=?', id)) };
+  // guest accounts: a unique name and a password, so the same player can sign in on any phone
+  async hashPw(pw, salt) {
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveBits']);
+    const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 4000 }, key, 256);
+    return salt + ':' + hex(bits);
+  }
+  async guest(name, pw) {
+    const uname = name.toLowerCase().replace(/\s+/g, ' '), now = Date.now();
+    const old = this.one('SELECT * FROM users WHERE uname=? AND guest=1', uname);
+    if (old) {
+      if (old.banned) return { err: 'This account is blocked.' };
+      if (old.lock > now) return { err: 'Too many wrong passwords for ' + name + '. Try again in ' + Math.ceil((old.lock - now) / 60000) + ' minutes.' };
+      const salt = String(old.pw || '').split(':')[0];
+      if (!old.pw || (await this.hashPw(pw, salt)) !== old.pw) {
+        const fails = (old.fails || 0) + 1;
+        this.sql.exec('UPDATE users SET fails=?, lock=? WHERE id=?', fails >= 5 ? 0 : fails, fails >= 5 ? now + 10 * 60e3 : 0, old.id);
+        return { err: 'The name ' + name + ' is already taken. If it is yours, check the password.' };
+      }
+      this.sql.exec('UPDATE users SET fails=0, lock=0, last=? WHERE id=?', now, old.id);
+      return { token: await this.newSession(old.id), user: await this.view(this.one('SELECT * FROM users WHERE id=?', old.id)) };
+    }
+    const id = 'u' + hex(crypto.getRandomValues(new Uint8Array(9)));
+    const pwh = await this.hashPw(pw, hex(crypto.getRandomValues(new Uint8Array(12))));
+    this.sql.exec('INSERT INTO users(id,email,name,pic,guest,created,last,uname,pw) VALUES(?,?,?,?,?,?,?,?,?)', id, '', name, '', 1, now, now, uname, pwh);
+    return { created: true, token: await this.newSession(id), user: await this.view(this.one('SELECT * FROM users WHERE id=?', id)) };
   }
   async check(token) {
     if (!token || token.length > 100) return null;
@@ -242,8 +316,35 @@ export class Accounts extends DurableObject {
     if (!s || s.exp < Date.now()) return null;
     return this.view(this.one('SELECT * FROM users WHERE id=?', s.uid));
   }
+  async linkNew(uid) {
+    const a = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', r = crypto.getRandomValues(new Uint8Array(8)); let code = '';
+    for (const x of r) code += a[x % a.length];
+    this.sql.exec('DELETE FROM links WHERE uid=? OR exp < ?', uid, Date.now());
+    this.sql.exec('INSERT INTO links(code, uid, exp) VALUES(?,?,?)', code, uid, Date.now() + 10 * 60e3);
+    return code;
+  }
+  async linkUse(code) {
+    const l = this.one('SELECT * FROM links WHERE code=?', code); if (!l) return null;
+    this.sql.exec('DELETE FROM links WHERE code=?', code);
+    if (l.exp < Date.now()) return null;
+    const u = this.one('SELECT * FROM users WHERE id=?', l.uid); if (!u) return null;
+    if (u.banned) return { banned: true };
+    return { token: await this.newSession(u.id), user: await this.view(u) };
+  }
+  // which game each player is in, so any of their devices can offer to rejoin it
+  async setActive(uids, info) { const v = info ? JSON.stringify(Object.assign({ at: Date.now() }, info)) : null; for (const uid of uids) this.sql.exec('UPDATE users SET active=? WHERE id=?', v, uid); return true; }
+  async clearActive(uid, code) { const u = this.one('SELECT active FROM users WHERE id=?', uid); if (!u || !u.active) return true; try { if (code && JSON.parse(u.active).code !== code) return true; } catch (e) { } this.sql.exec('UPDATE users SET active=NULL WHERE id=?', uid); return true; }
   async logout(token) { this.sql.exec('DELETE FROM sessions WHERE h=?', await sha256(token)); return true; }
-  async setName(uid, name) { this.sql.exec('UPDATE users SET name=? WHERE id=?', name, uid); return this.view(this.one('SELECT * FROM users WHERE id=?', uid)); }
+  async setName(uid, name) {
+    const u = this.one('SELECT * FROM users WHERE id=?', uid); if (!u) return { err: 'No such player.' };
+    if (u.guest && u.uname) {
+      const un = name.toLowerCase().replace(/\s+/g, ' ');
+      if (this.one('SELECT id FROM users WHERE uname=? AND guest=1 AND id<>?', un, uid)) return { err: 'Another player already uses that name.' };
+      this.sql.exec('UPDATE users SET uname=? WHERE id=?', un, uid);
+    }
+    this.sql.exec('UPDATE users SET name=? WHERE id=?', name, uid);
+    return this.view(this.one('SELECT * FROM users WHERE id=?', uid));
+  }
   async result(r) {
     for (const uid of r.players || []) {
       const u = this.one('SELECT stats FROM users WHERE id=?', uid); if (!u) continue;
@@ -259,6 +360,12 @@ export class Accounts extends DurableObject {
   async roomGone(code) { this.sql.exec('DELETE FROM rooms WHERE code=?', code); return true; }
   async getSite() { const r = this.one("SELECT v FROM kv WHERE k='site'"); let v = {}; try { v = r ? JSON.parse(r.v) : {}; } catch (e) { } return cleanSite({}, v); }
   async setSite(patch) { const site = cleanSite(patch, await this.getSite()); this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('site',?)", JSON.stringify(site)); return site; }
+  // the admin's sound clips
+  async soundPut(key, mime, data, name) { this.sql.exec('INSERT OR REPLACE INTO sounds(key, mime, data, name, size, at) VALUES(?,?,?,?,?,?)', key, mime, data, name || '', data.byteLength, Date.now()); return true; }
+  async soundGet(key) { const r = this.one('SELECT mime, data FROM sounds WHERE key=?', key); return r ? { mime: r.mime, data: r.data } : null; }
+  async soundDel(key) { this.sql.exec('DELETE FROM sounds WHERE key=?', key); return true; }
+  async soundIndex() { const o = {}; this.sql.exec('SELECT key, at FROM sounds').toArray().forEach(r => { o[r.key] = r.at; }); return o; }
+  async soundList() { return this.sql.exec('SELECT key, name, size, at FROM sounds').toArray(); }
   async getAnnounce() { const r = this.one("SELECT v FROM kv WHERE k='announce'"); return r ? r.v : ''; }
   async setAnnounce(t) { this.sql.exec("INSERT OR REPLACE INTO kv(k,v) VALUES('announce',?)", t || ''); return true; }
   // ----- admin -----
@@ -280,7 +387,12 @@ export class Accounts extends DurableObject {
     const u = this.one('SELECT * FROM users WHERE id=?', uid); if (!u) return { ok: false, err: 'No such user.' };
     if (b.banned !== undefined) { this.sql.exec('UPDATE users SET banned=? WHERE id=?', b.banned ? 1 : 0, uid); if (b.banned) this.sql.exec('DELETE FROM sessions WHERE uid=?', uid); }
     if (b.admin !== undefined) this.sql.exec('UPDATE users SET admin=? WHERE id=?', b.admin ? 1 : 0, uid);
-    if (b.name) this.sql.exec('UPDATE users SET name=? WHERE id=?', clean(b.name, 14), uid);
+    if (b.name) {
+      const nm = clean(b.name, 14);
+      if (u.guest && u.uname) { const un = nm.toLowerCase().replace(/\s+/g, ' '); const taken = this.one('SELECT id FROM users WHERE uname=? AND guest=1 AND id<>?', un, uid); if (taken) return { ok: false, err: 'Another guest already uses that name.' }; this.sql.exec('UPDATE users SET uname=? WHERE id=?', un, uid); }
+      this.sql.exec('UPDATE users SET name=? WHERE id=?', nm, uid);
+    }
+    if (b.password && u.guest) { const pw = String(b.password); if (pw.length < 4 || pw.length > 64) return { ok: false, err: 'A password needs at least 4 characters.' }; this.sql.exec('UPDATE users SET pw=?, fails=0, lock=0 WHERE id=?', await this.hashPw(pw, hex(crypto.getRandomValues(new Uint8Array(12)))), uid); }
     if (b.resetStats) this.sql.exec("UPDATE users SET played=0, won=0, stats='{}' WHERE id=?", uid);
     if (b.remove) { this.sql.exec('DELETE FROM sessions WHERE uid=?', uid); this.sql.exec('DELETE FROM users WHERE id=?', uid); return { ok: true, removed: true }; }
     return { ok: true, user: await this.view(this.one('SELECT * FROM users WHERE id=?', uid)) };
@@ -292,6 +404,14 @@ export class Accounts extends DurableObject {
 }
 
 // ======================= game rooms =======================
+// a player connected with plain requests, shaped like a WebSocket for the room code
+class PollConn {
+  constructor(id, pid, att) { this.id = id; this.pid = pid; this.att = att; this.q = []; this.waiter = null; this.seen = Date.now(); this.closed = false; }
+  send(s) { if (this.closed) return; this.q.push(s); if (this.q.length > 400) this.q.splice(0, this.q.length - 400); if (this.waiter) { const w = this.waiter; this.waiter = null; w(); } }
+  serializeAttachment(a) { this.att = a; }
+  deserializeAttachment() { return this.att; }
+  close() { this.closed = true; if (this.waiter) { const w = this.waiter; this.waiter = null; w(); } }
+}
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -325,7 +445,11 @@ export class Room extends DurableObject {
   }
   humansOnline() { return this.room.seats.some(s => !s.bot && this.sockets(s.pid).length > 0); }
   // open connections (a connection that is closing right now no longer counts)
-  sockets(pid) { const l = pid ? this.ctx.getWebSockets(pid) : this.ctx.getWebSockets(); return this.closing ? l.filter(w => w !== this.closing) : l; }
+  sockets(pid) {
+    let l = pid ? this.ctx.getWebSockets(pid) : this.ctx.getWebSockets();
+    if (this.polls && this.polls.size) l = l.concat([...this.polls.values()].filter(c => !c.closed && (!pid || c.pid === pid)));
+    return this.closing ? l.filter(w => w !== this.closing) : l;
+  }
   online(seat) { return seat.bot || this.sockets(seat.pid).length > 0; }
   send(ws, e, d) { try { ws.send(JSON.stringify({ e, d })); } catch (x) { } }
   broadcast(e, d) { const msg = JSON.stringify({ e, d }); for (const ws of this.sockets()) { const a = ws.deserializeAttachment() || {}; if (a.joined) try { ws.send(msg); } catch (x) { } } }
@@ -361,6 +485,7 @@ export class Room extends DurableObject {
       const w = this.g.winners(r.st);
       const humans = r.seats.filter(s => !s.bot).map(s => s.pid);
       try { await this.acc().result({ game: r.game, players: humans, winners: w.map(i => r.seats[i] && r.seats[i].pid).filter(Boolean) }); } catch (e) { }
+      for (const uid of humans) { try { await this.acc().clearActive(uid, r.code); } catch (e) { } }
       this.register('finished');
     }
     await this.save();
@@ -412,9 +537,16 @@ export class Room extends DurableObject {
     if (!st || st.phase === 'over' || !this.humansOnline()) return;
     const now = Date.now();
     let changed = false;
+    // anyone with no connection at all (also after the server slept) starts their 2 minutes
+    r.seats.forEach((s, i) => {
+      if (s.bot || s.offSince || s.left || !st.pl[i] || st.pl[i].out || this.sockets(s.pid).length) return;
+      s.offSince = now; changed = true;
+      this.broadcast('notice', { text: s.name + ' lost connection. They have ' + Math.round(this.grace / 60000 * 10) / 10 + ' minutes to come back.' });
+    });
+    if (changed) { await this.sendState(); return; }
     r.seats.forEach((s, i) => {
       if (s.bot || !s.offSince || !st.pl[i] || st.pl[i].out || this.sockets(s.pid).length) return;
-      if (now >= s.offSince + this.grace) changed = this.g.forfeit(st, i, this.g.late(s.name)) || changed;
+      if (now >= s.offSince + this.grace) { changed = this.g.forfeit(st, i, this.g.late(s.name)) || changed; this.acc().clearActive(s.pid, r.code).catch(() => { }); }
     });
     if (changed) { await this.sendState(); return; }
     const due = this.actorDue();
@@ -422,11 +554,13 @@ export class Room extends DurableObject {
   }
   async schedule() {
     if (!this.room) return;
-    const due = this.autoDue();
-    await this.setAlarmAt(due || Date.now() + IDLE_ROOM_MS);
+    let t = this.autoDue() || Date.now() + IDLE_ROOM_MS;
+    if (this.polls && this.polls.size) t = Math.min(t, Date.now() + 15000); // keep checking on plain-request players
+    await this.setAlarmAt(t);
   }
   async alarm() {
     this.alarmAt = 0;
+    await this.sweepPolls();
     const r = this.room; if (!r) return;
     if (Date.now() - (r.lastActivity || 0) > IDLE_ROOM_MS && this.sockets().length === 0) {
       try { await this.acc().roomGone(r.code); } catch (e) { }
@@ -453,6 +587,7 @@ export class Room extends DurableObject {
     const url = new URL(req.url);
     const pid = clean(req.headers.get('x-da-uid'), 40);
     if (!pid) return new Response('Please sign in', { status: 401 });
+    if (url.pathname.startsWith('/api/poll/')) return this.poll(req, url, pid);
     const pair = new WebSocketPair();
     this.ctx.acceptWebSocket(pair[1], [pid]);
     pair[1].serializeAttachment({
@@ -460,6 +595,51 @@ export class Room extends DurableObject {
       admin: req.headers.get('x-da-admin') === '1', code: clean(url.searchParams.get('room'), 5).toUpperCase(), joined: false, n: 0, t: Date.now()
     });
     return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+  // A phone whose network blocks live connections talks to the room with plain requests instead:
+  // open -> a connection id; send -> messages in; recv -> waits up to 20 s for messages out.
+  async poll(req, url, pid) {
+    this.polls = this.polls || new Map();
+    const what = url.pathname.slice(10), cid = clean(url.searchParams.get('cid'), 40);
+    const out = (d, st) => new Response(JSON.stringify(d), { status: st || 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+    await this.sweepPolls();
+    if (what === 'open' && req.method === 'POST') {
+      if (this.polls.size > 40) return out({ ok: false }, 503);
+      const id = hex(crypto.getRandomValues(new Uint8Array(12)));
+      const c = new PollConn(id, pid, {
+        pid, name: clean(decodeURIComponent(req.headers.get('x-da-name') || ''), 14) || 'Player', pic: decodeURIComponent(req.headers.get('x-da-pic') || '').slice(0, 300),
+        admin: req.headers.get('x-da-admin') === '1', code: clean(url.searchParams.get('room'), 5).toUpperCase(), joined: false, n: 0, t: Date.now(), poll: true
+      });
+      this.polls.set(id, c);
+      await this.setAlarmAt(Date.now() + 30000);
+      return out({ ok: true, cid: id });
+    }
+    const c = this.polls.get(cid);
+    if (!c || c.closed || c.pid !== pid) return out({ ok: false, gone: true }, 410);
+    c.seen = Date.now();
+    if (what === 'send' && req.method === 'POST') {
+      let list = []; try { list = await req.json(); } catch (e) { }
+      for (const m of (Array.isArray(list) ? list : []).slice(0, 30)) if (typeof m === 'string' && m.length < 20000) await this.webSocketMessage(c, m);
+      return out({ ok: true });
+    }
+    if (what === 'recv') {
+      if (!c.q.length) await new Promise(res => { c.waiter = res; setTimeout(res, 20000); });
+      c.waiter = null; // 'seen' stays at the time this request came in
+      return out(c.q.splice(0));
+    }
+    if (what === 'close' && req.method === 'POST') { await this.dropPoll(c); return out({ ok: true }); }
+    return out({ ok: false }, 404);
+  }
+  async dropPoll(c) {
+    if (c.closed) return; c.closed = true; this.polls.delete(c.id);
+    if (c.waiter) { const w = c.waiter; c.waiter = null; w(); }
+    const a = c.deserializeAttachment(); if (a.joined) await this.left(a.pid, c);
+  }
+  // connections that stopped asking for news have gone away
+  async sweepPolls() {
+    if (!this.polls || !this.polls.size) return;
+    const now = Date.now();
+    for (const c of [...this.polls.values()]) if (now - c.seen > 28000) await this.dropPoll(c);
   }
   // for the hub's "join with code" and the admin's room list
   async info() {
@@ -579,7 +759,9 @@ export class Room extends DurableObject {
         r.st = this.g.newGame(set, players, crypto.getRandomValues(new Uint32Array(1))[0] | 0);
         r.gid = (r.gid || 0) + 1; r.forced = {};
         r.seats.forEach(s => { s.idle = 0; s.offSince = 0; s.left = false; });
-        ok(); this.sendLobby(); await this.sendState(); this.register('playing'); return;
+        ok(); this.sendLobby(); await this.sendState(); this.register('playing');
+        try { await this.acc().setActive(r.seats.filter(s => !s.bot).map(s => s.pid), { code: r.code, game: r.game }); } catch (e) { }
+        return;
       }
       case 'act': {
         if (!r.st) return fail('No game.');
@@ -635,6 +817,7 @@ export class Room extends DurableObject {
           this.g.forfeit(st, i, this.g.bye(r.seats[i].name));
           r.seats[i].offSince = 0; r.seats[i].left = true;
         }
+        try { await this.acc().clearActive(pid, r && r.code); } catch (e) { }
         try { ws.close(1000, 'left'); } catch (x) { }
         this.closing = ws;
         try { await this.leftInner(pid, ws); } finally { this.closing = null; }
@@ -717,7 +900,7 @@ export class Room extends DurableObject {
     const i = seat ? r.seats.indexOf(seat) : -1;
     if (r.st && seat && !still && !seat.offSince && !seat.left && r.st.phase !== 'over' && r.st.pl[i] && !r.st.pl[i].out) {
       seat.offSince = Date.now();
-      this.broadcast('notice', { text: seat.name + ' lost connection. They have 2 minutes to come back.' });
+      this.broadcast('notice', { text: seat.name + ' lost connection. They have ' + Math.round(this.grace / 60000 * 10) / 10 + ' minutes to come back.' });
     }
     await this.save();
     this.sendLobby();

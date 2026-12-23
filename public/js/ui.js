@@ -10,8 +10,13 @@
   // this player's id = their Desi Adda account (set once the sign-in check is done)
   var myCid = null;
   // the online game this device is part of, so it can rejoin after a crash, a Back press or closing the app
-  function activeGame() { try { var a = JSON.parse(localStorage.getItem('kb-active') || 'null'); return a && Date.now() - a.at < 6 * 3600 * 1000 ? a : null; } catch (e) { return null; } }
-  function setActive(code) { try { if (code) localStorage.setItem('kb-active', JSON.stringify({ code: code, at: Date.now() })); else localStorage.removeItem('kb-active'); } catch (e) { } }
+  function activeGame() {
+    try { var a = JSON.parse(localStorage.getItem('kb-active') || 'null'); if (a && Date.now() - a.at < 6 * 3600 * 1000) return a; } catch (e) { }
+    var sa = G.user && G.user.active;
+    return sa && sa.game === 'tycoon' && !G.skipServerActive ? { code: sa.code, at: sa.at } : null;
+  }
+  function setActive(code) {
+    if (!code) G.skipServerActive = true; try { if (code) localStorage.setItem('kb-active', JSON.stringify({ code: code, at: Date.now() })); else localStorage.removeItem('kb-active'); } catch (e) { } }
   var prefs = { fast: false, low: false };
   try { prefs.fast = localStorage.getItem('kb-fast') === '1'; prefs.low = localStorage.getItem('kb-low') === '1'; } catch (e) { }
 
@@ -418,26 +423,30 @@
         if (!(nx && nx.k === 'move' && nx.p === e.p) && !(nx && nx.k === 'jail')) await landing(e.p, e.to, false);
         break;
       case 'jail':
-        Snd.jail(); await landing(e.p, K.JAIL, true); break;
+        if (!Snd.fx('ty_jail')) Snd.jail(); await landing(e.p, K.JAIL, true); break;
       case 'buy':
-        G.view[e.sq] = { o: e.p, h: 0, m: 0 }; Scene.syncBoard({ own: G.view, pl: st.pl }); Snd.cash();
+        G.view[e.sq] = { o: e.p, h: 0, m: 0 }; Scene.syncBoard({ own: G.view, pl: st.pl }); if (Snd.fx('ty_buy')) G.quietCash = Date.now(); else Snd.cash();
         deedFly(e.sq, e.p);
         await sleep(fast() ? 500 : 1200); break;
       case 'build':
-        if (G.view[e.sq]) G.view[e.sq].h = e.h; Scene.syncBoard({ own: G.view, pl: st.pl }); Snd.build();
+        if (G.view[e.sq]) G.view[e.sq].h = e.h; Scene.syncBoard({ own: G.view, pl: st.pl }); if (!Snd.fx('ty_build')) Snd.build();
         await sleep(fast() ? 80 : 220); break;
       case 'mort':
         if (G.view[e.sq]) G.view[e.sq].m = e.m; Scene.syncBoard({ own: G.view, pl: st.pl }); break;
       case 'trade': case 'bankrupt':
         G.view = clone(st.own); Scene.syncBoard({ own: G.view, pl: st.pl });
-        if (e.k === 'bankrupt') { Snd.jail(); toast(e.t); await sleep(900); }
+        if (e.k === 'bankrupt') { if (!Snd.fx('ty_bankrupt')) Snd.jail(); toast(e.t); await sleep(900); }
         break;
       case 'cash':
-        floatCash(e.p, e.a); if (e.a > 0) { Snd.cash(); Scene.coinBurst(e.p); } else Snd.pay(); break;
+        floatCash(e.p, e.a);
+        var quiet = Date.now() - (G.quietCash || 0) < 1500;
+        if (e.a > 0) { if (!quiet && !(/START/.test(e.t || '') && Snd.fx('ty_go'))) Snd.cash(); Scene.coinBurst(e.p); } else if (!quiet) Snd.pay();
+        break;
       case 'rent':
+        if (Snd.fx('ty_rent')) G.quietCash = Date.now();
         toast(st.pl[e.p].n + ' pays ' + K.fmt(e.a) + ' rent to ' + st.pl[e.o].n); await sleep(fast() ? 300 : 700); break;
       case 'card':
-        Snd.card(); await showCard(e); break;
+        if (!Snd.fx('ty_card')) Snd.card(); await showCard(e); break;
       case 'turn':
         Snd.turn();
         if (st.pl[e.p]) { Scene.setActive(e.p, K.COLORS[st.pl[e.p].c]); banner((mine(e.p) && G.mode === 'online' ? 'Your turn' : st.pl[e.p].n + '\u2019s turn'), K.COLORS[st.pl[e.p].c]); await sleep(fast() ? 400 : 900); }
@@ -995,6 +1004,7 @@
       }
       fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
         var site = (c && c.site) || {};
+        if (Snd.setCustom) Snd.setCustom(site.sounds || {});
         if (site.defaults && site.defaults.tycoon) { applySettingsToForm(site.defaults.tycoon); }
         if (!u.admin && site.pause && site.pause.on) { $('createBtn').disabled = true; lobErr(site.pause.text || 'Desi Adda is paused for a little while. Please come back later.'); }
         else if (!u.admin && site.games && site.games.tycoon === false) { $('createBtn').disabled = true; lobErr('Desi Tycoon is switched off right now.'); }
