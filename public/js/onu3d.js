@@ -329,7 +329,7 @@ export function createOnuScene(colors) {
     if (document.fonts && document.fonts.load) document.fonts.load('800 100px "Baloo 2"').then(() => { Object.keys(faceCache).forEach(k => delete faceCache[k]); Object.keys(urlCache).forEach(k => delete urlCache[k]); Object.values(texCache).forEach(t => t.dispose()); texCache = {}; backCv = null; backTex = null; if (st0) { layout(st0); renderHand(); } }).catch(() => { });
   };
   S.reset = (st, c) => { st0 = st; mine = c.mine || []; reveal = -1; shown = -1; closePicker(); stage.resetZoom(); stage.view.az = 0; stage.placeCam(); layout(st); renderHand(); };
-  S.resetView = () => { stage.overview(); stage.setView({ az: 0 }); stage.resetZoom(); };
+  S.resetView = () => stage.resetView(0);
   S.sync = st => { st0 = st; layout(st); renderHand(); };
   S.setFollow = v => stage.setFollow(v);
   S.follow = () => stage.follow;

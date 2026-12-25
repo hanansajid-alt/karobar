@@ -21,6 +21,7 @@
   try { prefs.fast = localStorage.getItem('kb-fast') === '1'; prefs.low = localStorage.getItem('kb-low') === '1'; } catch (e) { }
 
   window.DA_GAME = 'tycoon';
+  if (K.Adda && K.Adda.keepUpright) K.Adda.keepUpright();
   var G = {
     mode: null, st: null, sock: null, room: null, roomCode: null, queue: [], animating: false, lastEv: 0, view: null,
     waiting: false, botTimer: null, shownTrade: 0, shownWin: false, tab: 'online', away: []

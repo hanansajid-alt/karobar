@@ -375,7 +375,7 @@ export function createCarromScene(colors) {
 
   // ---------- the scene interface used by the game shell ----------
   S.init = container => {
-    stage = createStage(container, { size: 2 * C.H * KS + (innerWidth < innerHeight ? 2.2 : 3.2), skyTop: '#3b2a5e', skyMid: '#1a1636', rim: '#ffcf8a', felt: '#2b1a10', lamp: 34, maxDpr: 1.5, shadowSize: 1024, el: a => a < 0.8 ? 1.28 : 1.18 });
+    stage = createStage(container, { size: a => 2 * C.H * KS + (a < 1 ? 2.2 : 3.2), skyTop: '#3b2a5e', skyMid: '#1a1636', rim: '#ffcf8a', felt: '#2b1a10', lamp: 34, maxDpr: 1.5, shadowSize: 1024, el: a => a < 0.8 ? 1.28 : 1.18 });
     buildBoard();
     striker = makeStriker(); striker.visible = false;
     const g = makeGuide(); guide = g; power = g.power; ghost = g.ghost; void power; void ghost;
@@ -390,7 +390,7 @@ export function createCarromScene(colors) {
     faceSide(me); stage.resetZoom(); stage.placeCam();
     place(st);
   };
-  S.resetView = () => { stage.overview(); if (st0) { const me = mine.length === 1 ? st0.pl[mine[0]].side : sideOf; stage.setView({ az: [0, Math.PI / 2, Math.PI, -Math.PI / 2][me] }); } stage.resetZoom(); };
+  S.resetView = () => { const me = st0 && mine.length === 1 ? st0.pl[mine[0]].side : sideOf; stage.resetView([0, Math.PI / 2, Math.PI, -Math.PI / 2][me]); };
   S.sync = st => { st0 = st; if (live && C.actor(st) !== live.seat) live = null; hideAim(); place(st); stage.overviewSoon(600); };
   S.setFollow = v => stage.setFollow(v);
   S.follow = () => stage.follow;

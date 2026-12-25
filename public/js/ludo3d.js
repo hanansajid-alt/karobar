@@ -164,7 +164,7 @@ export function createLudoScene(colors) {
     const me = mine.length === 1 ? st.pl[mine[0]].color : 3;
     stage.view.az = (3 - me) * Math.PI / 2; stage.resetZoom(); stage.placeCam(); stage.dirty();
   };
-  S.resetView = () => { stage.overview(); if (st0) { const me = mine.length === 1 ? st0.pl[mine[0]].color : 3; stage.setView({ az: (3 - me) * Math.PI / 2 }); } stage.resetZoom(); };
+  S.resetView = () => { const me = st0 && mine.length === 1 ? st0.pl[mine[0]].color : 3; stage.resetView((3 - me) * Math.PI / 2); };
   S.sync = st => { st0 = st; resetBob(); place(st); highlight(st); stage.overviewSoon(st.phase === 'move' ? 1600 : 900); };
   S.setFollow = v => stage.setFollow(v);
   S.follow = () => stage.follow;

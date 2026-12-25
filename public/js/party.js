@@ -18,6 +18,7 @@ export function startParty(game) {
   const P = { user: null, sock: null, mode: null, room: null, roomCode: null, st: null, gid: 0, lastEv: 0, queue: [], busy: false, away: [], awayDl: [], pics: [], voice: [], deadlineAt: 0, waiting: false, talking: {}, localSeats: null, localSet: E.settings(game.defaults || {}), watch: null };
   window.DA = P; // handy for testing
   window.DA_GAME = game.id;
+  A.keepUpright();
   const PARTY_GAMES = [['ludo', 'Ludo'], ['carrom', 'Carrom'], ['onu', 'ONU'], ['snakes', 'Saanp Seedhi'], ['tycoon', 'Desi Tycoon']];
   P._ingest = st => ingest(st);
 

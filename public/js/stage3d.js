@@ -39,10 +39,10 @@ export function createStage(container, opts) {
   // table: dark polished wood, with a felt mat under the board
   const table = new THREE.Mesh(new THREE.CylinderGeometry(26, 26, 1, 96), new THREE.MeshPhysicalMaterial({ map: woodTexture(renderer, '#4a2414', '#2a1209', 3), roughness: .5, clearcoat: .35, clearcoatRoughness: .4 }));
   table.position.y = -1.0; table.receiveShadow = !low; scene.add(table);
-  const mat = new THREE.Mesh(new RoundedBoxGeometry((opts.size || 16) + 1.6, 0.08, (opts.size || 16) + 1.6, 3, 0.6), new THREE.MeshStandardMaterial({ map: feltTexture(renderer, opts.felt || '#1d2a5c'), roughness: 1 }));
+  const mat = new THREE.Mesh(new RoundedBoxGeometry((typeof opts.size === 'function' ? 16 : (opts.size || 16)) + 1.6, 0.08, (typeof opts.size === 'function' ? 16 : (opts.size || 16)) + 1.6, 3, 0.6), new THREE.MeshStandardMaterial({ map: feltTexture(renderer, opts.felt || '#1d2a5c'), roughness: 1 }));
   mat.position.y = -0.47; mat.receiveShadow = !low; if (!opts.noMat) scene.add(mat);
   const cam = new THREE.PerspectiveCamera(36, 1, 0.5, 200);
-  const view = { az: 0, el: 1.0, dist: 30, tx: 0, ty: 0, tz: 0, size: opts.size || 16, goal: null, user: 1, fz: 1 };
+  const view = { az: 0, el: 1.0, dist: 30, tx: 0, ty: 0, tz: 0, size: typeof opts.size === 'function' ? 16 : (opts.size || 16), goal: null, user: 1, fz: 1 };
   function fitDist() {
     const a = cam.aspect, v = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     const half = view.size / 2 * 1.08;
@@ -57,12 +57,20 @@ export function createStage(container, opts) {
   }
   function resize() {
     const w = container.clientWidth || innerWidth, h = container.clientHeight || innerHeight;
+    if (!w || !h) return;
     renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
     cam.aspect = w / h; cam.updateProjectionMatrix();
+    if (typeof opts.size === 'function') view.size = opts.size(cam.aspect);
     view.el = opts.el ? opts.el(cam.aspect) : cam.aspect < 0.8 ? 1.12 : 0.98;
     view.dist = fitDist(); placeCam(); dirty();
   }
-  addEventListener('resize', resize);
+  // phones report the new size a little after they turn, so measure again a few times
+  let rzT = [];
+  function resizeSoon() { rzT.forEach(clearTimeout); resize(); rzT = [120, 350, 800, 1500].map(ms => setTimeout(resize, ms)); }
+  addEventListener('resize', resizeSoon); addEventListener('orientationchange', resizeSoon);
+  if (window.visualViewport) visualViewport.addEventListener('resize', resizeSoon);
+  try { new ResizeObserver(() => resize()).observe(container); } catch (e) { }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) resizeSoon(); });
 
   // ---------- frame loop: draws only when something changes ----------
   let isDirty = true, anims = [], ticks = [], idle = [], lastIdle = 0;
@@ -149,6 +157,8 @@ export function createStage(container, opts) {
   stage.overview = () => { clearTimeout(backT); view.goal = { tx: 0, tz: 0, fz: 1, k: 0.07 }; dirty(); };
   stage.overviewSoon = (ms) => { clearTimeout(backT); backT = setTimeout(stage.overview, ms || 900); };
   stage.resetZoom = () => { view.user = 1; placeCam(); dirty(); };
+  // Reset view: measure the screen again and jump straight back to the whole board
+  stage.resetView = az => { resize(); clearTimeout(backT); view.goal = null; view.tx = view.tz = 0; view.fz = 1; view.user = 1; if (az !== undefined) view.az = az; placeCam(); dirty(); };
   resize(); requestAnimationFrame(frame);
   return stage;
 }

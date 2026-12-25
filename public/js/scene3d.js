@@ -293,6 +293,11 @@
     });
     el.addEventListener('wheel', function (e) { e.preventDefault(); R.orbit.dist = Math.max(14, Math.min(70, R.orbit.dist * (1 + e.deltaY * 0.001))); R.orbit.goal = null; dirty(); }, { passive: false });
     R.ro = new ResizeObserver(resize); R.ro.observe(container);
+    // phones report the new size a little after they turn, so measure again a few times
+    var rzT = [];
+    function resizeSoon() { rzT.forEach(clearTimeout); resize(); rzT = [120, 350, 800, 1500].map(function (ms) { return setTimeout(resize, ms); }); }
+    addEventListener('orientationchange', resizeSoon); addEventListener('resize', resizeSoon);
+    if (window.visualViewport) visualViewport.addEventListener('resize', resizeSoon);
     resize();
     R.time = 0; R.dayT = 0; R.dayGoal = 0; R.anims = []; R.last = performance.now();
     loop();
@@ -929,6 +934,7 @@
   }
   // straight-on view at the start of a game; looks down more steeply on tall phone screens
   function resetView() {
+    resize();
     R.spin = false;
     var asp = R.cont.clientWidth / Math.max(1, R.cont.clientHeight);
     R.orbit.az = 0;

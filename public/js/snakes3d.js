@@ -232,7 +232,7 @@ export function createSnakesScene(colors) {
     place(st); dice.hide();
     stage.view.az = 0; stage.resetZoom(); stage.placeCam(); stage.dirty();
   };
-  S.resetView = () => { stage.overview(); stage.setView({ az: 0 }); stage.resetZoom(); };
+  S.resetView = () => stage.resetView(0);
   S.sync = st => { st0 = st; buildLayout(st); place(st); stage.overviewSoon(900); };
   S.setFollow = v => stage.setFollow(v);
   S.follow = () => stage.follow;
