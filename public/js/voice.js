@@ -114,11 +114,16 @@
       V.track = null; V.stream = null;
       if (V.stopMine) { V.stopMine(); V.stopMine = null; }
       applyTrack(); announce(); sync();
+      try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { }
+      if (window.K.Sound) window.K.Sound.unlock();
       return Promise.resolve();
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.reject(new Error('This browser can\u2019t use the microphone here.'));
+    // iPhones need this audio mode to record; the game sounds are woken up again just after
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch (e) { }
     return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false }).then(function (s) {
       V.stream = s; V.track = s.getAudioTracks()[0]; V.mic = true;
+      setTimeout(function () { if (window.K.Sound) window.K.Sound.unlock(); }, 300);
       V.stopMine = watchLevel(V.me, s);
       applyTrack(); announce(); sync();
     });

@@ -2,11 +2,17 @@
 (function () {
   var K = window.K, ctx = null, on = true;
   try { on = localStorage.getItem('kb-sound') !== '0'; } catch (e) { }
+  // iPhones: let game sounds play even with the silent switch on (like a video does), unless the mic is in use
+  function session() { try { if (navigator.audioSession && !(K.Voice && K.Voice.mic)) navigator.audioSession.type = 'playback'; } catch (e) { } }
   function ac() {
-    if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
-    if (ctx.state === 'suspended') ctx.resume().catch(function () { });
+    if (!ctx) { session(); try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return null; } }
+    // 'suspended', or 'interrupted' on iPhones after the mic starts or a call comes in: wake it up again
+    if (ctx.state !== 'running') ctx.resume().catch(function () { });
     return ctx;
   }
+  // any tap wakes the sound up again if the phone paused it
+  ['pointerdown', 'touchend', 'keydown'].forEach(function (t) { document.addEventListener(t, function () { if (ctx && ctx.state !== 'running') ctx.resume().catch(function () { }); }, { passive: true, capture: true }); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume().catch(function () { }); });
   function tone(f, d, type, vol, slide) {
     if (!on) return; var c = ac(); if (!c) return;
     var o = c.createOscillator(), g = c.createGain(), t = c.currentTime;
