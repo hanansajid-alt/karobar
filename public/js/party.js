@@ -78,6 +78,7 @@ export function startParty(game) {
     <button id="sndBtn"></button>
     <button id="viewBtn">Reset view</button>
     <button id="followBtn"></button>
+    <button id="optBtn" class="hide"></button>
     <button id="rulesBtn">Rules</button>
     <button id="adminBtn" class="hide">Admin tools</button>
     <button id="roomBtn" class="hide">Room and players</button>
@@ -463,6 +464,8 @@ export function startParty(game) {
   const followLabel = () => { $('followBtn').textContent = 'Camera follows the action: ' + (game.scene.follow && game.scene.follow() ? 'on' : 'off'); };
   $('followBtn').onclick = () => { game.scene.setFollow(!game.scene.follow()); followLabel(); };
   setTimeout(followLabel, 0);
+  // a game's own switch (Carrom: shoot when I let go)
+  if (game.scene.option) { const ob = $('optBtn'), lab = () => { ob.textContent = game.scene.option.label(); }; ob.classList.remove('hide'); lab(); ob.onclick = () => { game.scene.option.toggle(); lab(); }; }
   $('viewBtn').onclick = () => { game.scene.resetView && game.scene.resetView(); $('menu').classList.add('hide'); };
   $('rulesBtn').onclick = () => modal('How to play', game.rules(P.st ? P.st.set : P.localSet), [{ label: 'Got it', fn: closeModal }]);
   $('roomBtn').onclick = () => { $('menu').classList.add('hide'); $('hud').classList.add('hide'); $('lobby').classList.remove('hide'); renderRoom(); };

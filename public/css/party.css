@@ -125,20 +125,16 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---------- Carrom: striker slider ---------- */
-#crSlide{position:fixed;z-index:4;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);width:min(540px,calc(100% - 16px));display:flex;flex-direction:column;gap:6px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:18px;padding:8px 12px}
-#crSlide .cr-row{display:flex;align-items:center;gap:8px}
-#crSlide label{font-weight:800;font-size:14px;white-space:nowrap}
-#crSlide input[type=range]{flex:1;min-height:34px;padding:0;background:transparent;accent-color:var(--gold)}
-#crSlide .nb{flex:none;min-height:40px;min-width:40px;padding:0;border-radius:12px;background:rgba(255,244,220,.12);color:var(--ivory);border:1px solid var(--line);touch-action:none}
-#crSlide .nb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
-#crSlide .nb:active:not(:disabled){background:var(--gold);color:var(--night)}
-#crShoot{flex:none;min-height:44px;padding:0 22px;border-radius:14px;font:800 19px "Baloo 2";background:linear-gradient(180deg,#ff5a93,#e0206a);color:#fff;box-shadow:0 4px 0 #9d1048}
-#crShoot:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #9d1048}
-#crAimRow.off{opacity:.4}
-#crSlide .cr-foot{justify-content:space-between;font-size:13px}
-#crPow{font-weight:800;font-variant-numeric:tabular-nums;color:var(--soft)}
-#crSlide .qk{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;color:var(--soft);cursor:pointer}
-#crSlide .qk input{width:18px;height:18px;min-height:0;accent-color:var(--gold)}
+#crCtl{position:fixed;z-index:4;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 92px);transform:translateX(-50%);width:min(460px,calc(100% - 16px));display:flex;align-items:center;gap:8px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:18px;padding:8px 10px;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:catchIn .25s cubic-bezier(.2,1.4,.4,1)}
+#crCtl .nb{flex:none;min-height:44px;min-width:44px;padding:0;border-radius:12px;background:rgba(255,244,220,.12);color:var(--ivory);border:1px solid var(--line);touch-action:none}
+#crCtl .nb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#crCtl .nb:active{background:#2ee6ff;color:var(--night)}
+#crCtl .pw{flex:1;display:flex;flex-direction:column;align-items:stretch;gap:0}
+#crPow{font-weight:800;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+#crCtl input[type=range]{min-height:28px;padding:0;background:transparent;accent-color:#2ee6ff}
+#crShoot{flex:none;min-height:48px;padding:0 22px;border-radius:14px;font:800 20px "Baloo 2";background:linear-gradient(180deg,#ff5a93,#e0206a);color:#fff;box-shadow:0 4px 0 #9d1048}
+#crShoot:active{transform:translateY(3px);box-shadow:0 1px 0 #9d1048}
+@media (max-width:760px){#crCtl{bottom:calc(env(safe-area-inset-bottom,0px) + 160px)}}
 #crSlide input{flex:1;min-height:32px;padding:0;background:transparent;accent-color:var(--gold)}
 
 /* ---------- ONU: your hand, the ONU and Catch buttons, pickers ---------- */
