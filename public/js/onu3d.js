@@ -172,6 +172,8 @@ export function createOnuScene(colors) {
     ui.hand.addEventListener('pointermove', e => { if (sw) { const d = Math.min(0, e.clientY - sw.y); sw.el.style.transform = 'translateY(' + d + 'px)'; } });
     addEventListener('pointerup', e => { if (!sw) return; const s = sw; sw = null; s.el.style.transform = ''; if (s.y - e.clientY > 60) { s.el.dataset.swiped = '1'; tryPlay(s.id); setTimeout(() => { delete s.el.dataset.swiped; }, 0); } });
     // colour picker for wild cards, player picker for 7s
+    // a big close-up of the card that was just played
+    ui.spot = document.createElement('div'); ui.spot.id = 'onuSpot'; ui.spot.setAttribute('aria-live', 'polite'); document.body.appendChild(ui.spot);
     picker = document.createElement('div'); picker.id = 'onuPick'; picker.className = 'hide'; document.body.appendChild(picker);
   }
   function viewer(st) {
@@ -243,6 +245,15 @@ export function createOnuScene(colors) {
     });
   }
 
+  let spotT = 0;
+  function spotlight(st, e) {
+    if (!ui.spot) return;
+    const c = CARD[e.card], who = mine.includes(e.p) && mine.length === 1 ? 'You played' : window.K.Adda.esc(st.pl[e.p] ? st.pl[e.p].n : '') + ' played';
+    const pick = c.c === 'k' ? '<span class="pc" style="background:' + HEX[e.color] + '">' + O.CNAME[e.color] + '</span>' : '';
+    ui.spot.innerHTML = '<div class="sc"><img src="' + cardUrl(e.card) + '" alt=""><b>' + who + '</b><span>' + O.cardName(e.card) + '</span>' + pick + '</div>';
+    ui.spot.classList.remove('on'); void ui.spot.offsetWidth; ui.spot.classList.add('on');
+    clearTimeout(spotT); spotT = setTimeout(() => ui.spot.classList.remove('on'), 1300);
+  }
   S.init = container => {
     stage = createStage(container, { size: 15, skyTop: '#204a5e', skyMid: '#102536', rim: '#ffd27a', felt: '#0f5a55', lamp: 40, el: a => a < 0.8 ? 1.2 : 1.02 });
     build(); makeUi();
@@ -278,8 +289,12 @@ export function createOnuScene(colors) {
       const m = makeCard(id); if (!fromMe) m.rotation.z = Math.PI;
       if (fromMe) { const el = ui.hand.querySelector('[data-id="' + id + '"]'); if (el) el.remove(); }
       else { const f = fans[e.p]; if (f && f.length) drop(f.pop()); }
+      // the camera leans in on the pile while the card lands
+      stage.focus(PILE.x, PILE.z, .55, .14);
       await fly(m, from, PILE.clone().setY(-.38 + .02 * Math.min(4, pileMeshes.length)), fromMe ? 360 : 460, !fromMe, spin(id + 3) * .6, fromMe ? .5 : 1.3);
       sd.snap && sd.snap();
+      spotlight(st, e);
+      stage.overviewSoon(1100);
       pileMeshes.push(m); if (pileMeshes.length > 5) drop(pileMeshes.shift());
       if (CARD[id].c === 'k') { ring.material.color.set(HEX[e.color]); glow.material.color.set(HEX[e.color]); fx.banner(O.CNAME[e.color].replace(/^./, x => x.toUpperCase()) + '!', 900); stage.sparkle(PILE.clone().setY(-.3), HEX[e.color]); await wait(350); }
       else { ring.material.color.set(HEX[CARD[id].c]); glow.material.color.set(HEX[CARD[id].c]); }
