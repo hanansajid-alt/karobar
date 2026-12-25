@@ -137,9 +137,22 @@ export function createCarromScene(colors) {
     const m = new THREE.Mesh(geoCoin(), [side, top, side]); m.castShadow = true; m.receiveShadow = true;
     m.userData = { id: c.id, c: c.c }; stage.scene.add(m); return m;
   }
+  function strikerTexture() {
+    const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'), c = N / 2;
+    const gr = g.createRadialGradient(N * .4, N * .36, 6, c, c, N * .56); gr.addColorStop(0, '#4f86ff'); gr.addColorStop(.6, '#1f4fc4'); gr.addColorStop(1, '#12307e');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    [[.46, 7], [.36, 4], [.18, 4]].forEach(([r, w]) => { g.beginPath(); g.arc(c, c, N * r, 0, 7); g.lineWidth = w; g.strokeStyle = '#f2c14e'; g.stroke(); });
+    // a gold eight-pointed star in the middle
+    g.save(); g.translate(c, c); g.fillStyle = '#f2c14e';
+    for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.moveTo(0, -N * .15); g.lineTo(N * .035, -N * .04); g.lineTo(-N * .035, -N * .04); g.closePath(); g.fill(); }
+    g.beginPath(); g.arc(0, 0, N * .05, 0, 7); g.fill();
+    for (let i = 0; i < 16; i++) { g.rotate(Math.PI / 8); g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(0, -N * .41, N * .012, 0, 7); g.fill(); }
+    g.restore();
+    return canvasTex(cv, stage);
+  }
   function makeStriker() {
-    const top = new THREE.MeshPhysicalMaterial({ map: coinTexture('#fbf4e2', 'striker'), roughness: .22, clearcoat: 1, clearcoatRoughness: .08 });
-    const side = new THREE.MeshPhysicalMaterial({ color: '#e9dcc0', roughness: .3, clearcoat: .8 });
+    const top = new THREE.MeshPhysicalMaterial({ map: strikerTexture(), roughness: .2, clearcoat: 1, clearcoatRoughness: .06 });
+    const side = new THREE.MeshPhysicalMaterial({ color: '#e2b13f', metalness: .6, roughness: .3, clearcoat: .8 });
     const m = new THREE.Mesh(new THREE.CylinderGeometry(C.RS * KS, C.RS * KS, SHH, 48), [side, top, side]); m.castShadow = true; stage.scene.add(m);
     // soft glow ring when it is yours to move
     const ring = new THREE.Mesh(new THREE.RingGeometry(C.RS * KS * 1.15, C.RS * KS * 1.45, 48), new THREE.MeshBasicMaterial({ color: '#fff4dc', transparent: true, opacity: .8, depthWrite: false, toneMapped: false }));
@@ -411,7 +424,7 @@ export function createCarromScene(colors) {
     striker.visible = true; striker.userData.ring.visible = false;
     const n = bodies.length, sinking = new Set();
     const hits = res.hits.slice(), pots = res.pots.slice(), dur = Math.max(300, (fr.length - 1) * 1000 / 60);
-    let lastT = 0, j0 = 0;
+    let lastT = 0, j0 = 0; const sinks = [];
     await stage.anim(dur, k => {
       const f = k * (fr.length - 1), i0 = Math.floor(f), i1 = Math.min(fr.length - 1, i0 + 1), u = f - i0, A = fr[i0], B = fr[i1], t = f / 60;
       for (let j = 0; j < n; j++) {
@@ -429,16 +442,39 @@ export function createCarromScene(colors) {
       while (hits.length && hits[0][0] <= t) { const h = hits.shift(); if (t - lastT > .02 || h[2] > 60) { fx.sound.clack && fx.sound.clack(h[1], Math.min(1, h[2] / 250)); lastT = t; } }
       while (pots.length && pots[0].t <= t) {
         const pt = pots.shift(), j = bodies.findIndex(b => b.id === pt.id); if (j < 0) continue;
-        sinking.add(j); sink(meshes[j], pt.pk);
+        sinking.add(j); sinks.push(sink(meshes[j], pt.pk));
         if (pt.id >= 0) fx.sound.drop && fx.sound.drop(); else fx.sound.foul && fx.sound.foul();
       }
     });
-    pots.forEach(pt => { const j = bodies.findIndex(b => b.id === pt.id); if (j >= 0 && !sinking.has(j)) sink(meshes[j], pt.pk); });
+    pots.forEach(pt => { const j = bodies.findIndex(b => b.id === pt.id); if (j >= 0 && !sinking.has(j)) sinks.push(sink(meshes[j], pt.pk)); });
+    await Promise.all(sinks);
     await new Promise(r => setTimeout(r, 250));
   }
   function sink(m, pk) {
     if (!m) return; const p = W(C.POCKETS[pk][0], C.POCKETS[pk][1]), x0 = m.position.x, z0 = m.position.z, y0 = m.position.y;
-    stage.anim(380, k => { const q = ease.inOut(k); m.position.set(x0 + (p.x - x0) * q, y0 - q * .45, z0 + (p.z - z0) * q); m.scale.setScalar(1 - q * .25); }).then(() => { m.visible = false; m.scale.setScalar(1); });
+    const kind = m === striker ? 's' : m.userData.c, col = kind === 's' ? '#ff3b4f' : kind === 'q' ? '#ffd23f' : kind === 'w' ? '#fff4dc' : '#7fe3ff';
+    // start angle and distance from the pocket centre; the coin circles in, shrinking, then drops
+    const a0 = Math.atan2(z0 - p.z, x0 - p.x), r0 = Math.max(.12, Math.hypot(x0 - p.x, z0 - p.z)), spin = 1.6 * Math.PI;
+    const done = stage.anim(620, k => {
+      const q = ease.out(Math.min(1, k * 1.25)), r = r0 * (1 - q), a = a0 + spin * q;
+      m.position.set(p.x + Math.cos(a) * r, y0 - Math.max(0, k - .55) / .45 * .7, p.z + Math.sin(a) * r);
+      m.rotation.z = Math.sin(k * 14) * .25 * (1 - k); m.scale.setScalar(1 - k * .3);
+    }).then(() => { m.visible = false; m.scale.setScalar(1); m.rotation.set(0, 0, 0); });
+    // a burst of light at the pocket in the coin's colour, and a little label
+    stage.sparkle(new THREE.Vector3(p.x, TOP + .05, p.z), col);
+    setTimeout(() => stage.sparkle(new THREE.Vector3(p.x, TOP + .05, p.z), col), 120);
+    if (kind === 'q') stage.confetti(new THREE.Vector3(p.x, TOP, p.z), .35);
+    const st = st0, free = st && st.mode === 'free';
+    const label = kind === 's' ? 'Foul!' : kind === 'q' ? (free ? '+' + C.VAL.q : 'Queen!') : free ? '+' + C.VAL[kind] : 'In!';
+    popLabel(p, label, kind === 's' ? '#ff5468' : kind === 'q' ? '#ffd23f' : '#ffe9a8', kind === 's');
+    return done;
+  }
+  // text that floats up from a point on the board
+  function popLabel(p, text, col, bad) {
+    const v = new THREE.Vector3(p.x, TOP + .4, p.z).project(stage.cam), el = stage.renderer.domElement.getBoundingClientRect();
+    const d = document.createElement('div'); d.className = 'crPop' + (bad ? ' bad' : ''); d.textContent = text; d.style.color = col;
+    d.style.left = (el.left + (v.x + 1) / 2 * el.width) + 'px'; d.style.top = (el.top + (1 - v.y) / 2 * el.height) + 'px';
+    document.body.appendChild(d); setTimeout(() => d.remove(), 1300);
   }
   S.play = async (e, st, fx) => {
     if (e.k === 'shot') {

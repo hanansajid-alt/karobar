@@ -192,3 +192,9 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 #onuVote .vb .no{background:#e0394a;color:#fff}
 #onuVote .vf{margin-top:10px;font-size:13px;color:var(--soft);font-weight:700}
 #onuVote .vt{color:var(--gold);font-variant-numeric:tabular-nums}
+
+/* Carrom: label that floats up when a coin goes in */
+.crPop{position:fixed;z-index:5;transform:translate(-50%,-50%);pointer-events:none;font:800 30px "Baloo 2";-webkit-text-stroke:5px rgba(10,12,30,.9);paint-order:stroke fill;text-shadow:0 3px 8px rgba(0,0,0,.6);animation:crPop 1.3s linear forwards}
+.crPop.bad{font-size:34px}
+@keyframes crPop{0%{opacity:0;transform:translate(-50%,-30%) scale(.4)}12%{opacity:1;transform:translate(-50%,-80%) scale(1.2)}22%{transform:translate(-50%,-95%) scale(1)}75%{opacity:1;transform:translate(-50%,-170%) scale(1)}100%{opacity:0;transform:translate(-50%,-220%) scale(.95)}}
+@media (prefers-reduced-motion:reduce){.crPop{animation:none;opacity:1}}
