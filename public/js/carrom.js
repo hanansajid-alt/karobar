@@ -25,7 +25,7 @@ startParty({
     { k: 'queenFirst', type: 'chk', label: 'Queen after your first coin', hint: 'You must pocket one of your own coins before the queen counts.' },
     { k: 'teams', type: 'chk', label: 'Teams in Free Style', hint: 'With 4 players, partners sitting opposite share points.' }
   ],
-  rules: set => `<p><b>Your shot:</b> slide the striker along your line (drag it, or use the Striker slider). Then put your finger anywhere behind it, pull back and let go. The further you pull, the harder the shot.</p>
+  rules: set => `<p><b>Your shot:</b> place the striker on your line (drag it, or use the Striker slider and arrows). Put your finger behind it and drag back to aim: the further back, the harder. Let go, fine-tune with the turn buttons and the Power slider, then press <b>Shoot</b>. Prefer quick flicks? Tick <b>Shoot when I let go</b>.</p>
     ${set.mode === 'free' ? `<p><b>Free Style:</b> any coin scores. White 20, black 10, the red queen 50. Pocket a coin and you shoot again. After the queen you must pocket one more coin to cover her, or she goes back to the centre. Striker in a pocket loses 10 points. Most points when the board is empty wins.</p>`
       : `<p><b>Classic:</b> the side that breaks plays white, the other side black. Pocket your own coins: each one gives you another shot. The red queen can be pocketed${set.queenFirst ? ' after your first coin' : ''}, and then you must <b>cover</b> her by pocketing one of your coins in the next shot, or she goes back to the centre.</p>
       <p>Striker in a pocket is a foul: one of your coins comes back to the centre and your turn ends. Your last coin can't go in before the queen is covered. Pocketing the other side's last coin loses the board.</p>
@@ -42,7 +42,7 @@ startParty({
   actions: (st, seat) => {
     const T = st.teams[st.pl[seat].team];
     const need = st.queen.state === 'pending' && st.queen.team === st.pl[seat].team ? ' Cover the queen: pocket one of your coins!' : '';
-    return { msg: 'Your shot' + (st.mode === 'classic' ? ' (' + CN[T.c].toLowerCase() + ')' : '') + '. Slide the striker, then pull back from it and let go.' + need, buttons: [] };
+    return { msg: 'Your shot' + (st.mode === 'classic' ? ' (' + CN[T.c].toLowerCase() + ')' : '') + '. Place the striker, drag back from it to aim, then press Shoot.' + need, buttons: [] };
   },
   noDice: true, points: true,
   adminMoveLabel: 'Coins',

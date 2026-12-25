@@ -220,6 +220,14 @@ export function createOnuScene(colors) {
     // colour picker for wild cards, player picker for 7s
     // a big close-up of the card that was just played
     ui.spot = document.createElement('div'); ui.spot.id = 'onuSpot'; ui.spot.setAttribute('aria-live', 'polite'); document.body.appendChild(ui.spot);
+    // the catch argument: defend yourself, or vote on someone else
+    ui.vote = document.createElement('div'); ui.vote.id = 'onuVote'; ui.vote.className = 'hide'; ui.vote.setAttribute('role', 'dialog'); document.body.appendChild(ui.vote);
+    ui.vote.addEventListener('click', e => {
+      const b = e.target.closest('[data-v]'); if (!b || !st0 || !st0.appeal) return;
+      const seat = +b.dataset.seat, v = b.dataset.v;
+      S.onAct && S.onAct(seat, v === 'defend' ? { t: 'defend' } : v === 'accept' ? { t: 'accept' } : { t: 'vote', yes: v === 'yes' });
+    });
+    setInterval(() => { const el = ui.vote && ui.vote.querySelector('.vt'); if (el && voteDl) el.textContent = Math.max(0, Math.ceil((voteDl - Date.now()) / 1000)) + 's'; }, 250);
     picker = document.createElement('div'); picker.id = 'onuPick'; picker.className = 'hide'; document.body.appendChild(picker);
   }
   function viewer(st) {
@@ -230,6 +238,26 @@ export function createOnuScene(colors) {
   function myTurnSeat(st) { const a = O.actor(st); return a >= 0 && mine.includes(a) && !ctx.busy ? a : -1; }
   function catcher(st) { if (ctx.busy || st.uncalled < 0 || st.phase === 'over') return -1; const m = mine.find(i => i !== st.uncalled && !st.pl[i].out); return m === undefined ? -1 : m; }
   function sorted(h) { const order = { r: 0, y: 1, g: 2, b: 3, k: 4 }, vo = v => /^\d$/.test(v) ? +v : { S: 10, R: 11, D: 12, W: 13, W4: 14 }[v]; return h.slice().sort((a, b) => order[CARD[a].c] - order[CARD[b].c] || vo(CARD[a].v) - vo(CARD[b].v) || a - b); }
+  let voteKey = '', voteDl = 0;
+  function renderVote(st) {
+    const ap = st.appeal, box = ui.vote; if (!box) return;
+    if (!ap || ctx.busy || st.phase === 'over') { box.classList.add('hide'); return; }
+    const key = ap.n + ':' + ap.stage; if (key !== voteKey) { voteKey = key; voteDl = Date.now() + (ap.stage === 'defend' ? O.DEFEND_MS : O.VOTE_MS); }
+    const esc = window.K.Adda.esc, who = esc(st.pl[ap.who].n), by = esc(st.pl[ap.by] ? st.pl[ap.by].n : 'Someone');
+    const timer = '<span class="vt"></span>';
+    let h = '';
+    if (ap.stage === 'defend') {
+      if (mine.includes(ap.who)) h = `<h3>${by} caught you!</h3><p>Did you say ONU on the mic?</p><div class="vb"><button data-v="defend" data-seat="${ap.who}">I said ONU!</button><button class="ghost" data-v="accept" data-seat="${ap.who}">I forgot, I'll draw 2</button></div>`;
+      else h = `<h3>${by} caught ${who}</h3><p>Waiting for ${who} to answer\u2026</p>`;
+    } else {
+      const me = mine.find(i => ap.voters.includes(i) && ap.votes[i] === undefined), done = Object.keys(ap.votes).length;
+      if (me !== undefined) h = `<h3>Did ${who} say ONU?</h3><p>${who} says they did. Did you hear it?</p><div class="vb"><button class="yes" data-v="yes" data-seat="${me}">Yes, they said it</button><button class="no" data-v="no" data-seat="${me}">No, they didn't</button></div>`;
+      else h = `<h3>Vote: did ${who} say ONU?</h3><p>${done} of ${ap.voters.length} voted. If most say yes, the catch is cancelled.</p>`;
+    }
+    box.innerHTML = '<div class="vc">' + h + '<div class="vf">Time left ' + timer + '</div></div>';
+    box.classList.remove('hide');
+    const el = box.querySelector('.vt'); if (el) el.textContent = Math.max(0, Math.ceil((voteDl - Date.now()) / 1000)) + 's';
+  }
   function renderHand() {
     const st = st0; if (!st || !ui.box) return;
     const over = st.phase === 'over', v = viewer(st), a = myTurnSeat(st);
@@ -244,6 +272,7 @@ export function createOnuScene(colors) {
       ui.hand.style.setProperty('--n', list.length);
       ui.hand.innerHTML = list.map(id => `<button class="oc${a === v ? (canPlay(id) ? ' ok' : ' no') : ''}${st.phase === 'drawn' && st.drawn === id && a === v ? ' new' : ''}" data-id="${id}" role="listitem" aria-label="${O.cardName(id)}${canPlay(id) ? ', can play' : ''}"><img src="${cardUrl(id)}" alt="" draggable="false"></button>`).join('');
     }
+    renderVote(st);
     const c = catcher(st); ui.catch.classList.toggle('hide', c < 0);
     if (c >= 0) ui.catch.innerHTML = 'Catch ' + window.K.Adda.esc(st.pl[st.uncalled].n) + '!<small>if they didn\u2019t say ONU</small>';
   }
@@ -305,7 +334,7 @@ export function createOnuScene(colors) {
   S.setFollow = v => stage.setFollow(v);
   S.follow = () => stage.follow;
   S.turn = p => { if (mine.length > 1 && reveal !== p) { reveal = -1; renderHand(); } };
-  S.hud = (st, c) => { st0 = st; ctx = c; mine = c.mine || mine; if (!c.busy) renderHand(); else { ui.catch && ui.catch.classList.add('hide'); } };
+  S.hud = (st, c) => { st0 = st; ctx = c; mine = c.mine || mine; if (!c.busy) renderHand(); else { ui.catch && ui.catch.classList.add('hide'); ui.vote && ui.vote.classList.add('hide'); } };
   S.fast = () => { };
   S.play = async (e, st, fx) => {
     const sd = fx.sound;
@@ -356,7 +385,10 @@ export function createOnuScene(colors) {
     if (e.k === 'reverse') { ring.setDir(e.dir); fx.banner('Reverse!', 900); await wait(400); return; }
     if (e.k === 'stack') { fx.banner('+' + e.n + '!', 900); await wait(300); return; }
     if (e.k === 'onu') { sd.shout && sd.shout(); fx.banner(st.pl[e.p].n + ': ONU!', 1300); await wait(500); return; }
-    if (e.k === 'catch') { sd.capture && sd.capture(); fx.banner('Caught! ' + st.pl[e.who].n + ' draws 2', 1300); await wait(500); return; }
+    if (e.k === 'catch') { sd.capture && sd.capture(); fx.banner('Caught! ' + st.pl[e.who].n + ' didn\u2019t say ONU', 1400); await wait(500); return; }
+    if (e.k === 'appeal') { fx.banner(st.pl[e.p].n + ': I said ONU!', 1300); await wait(400); return; }
+    if (e.k === 'appealok') { sd.home && sd.home(); fx.banner('Catch cancelled!', 1400); await wait(500); return; }
+    if (e.k === 'caught') { fx.banner(st.pl[e.p].n + ' draws 2', 1100); await wait(300); return; }
     if (e.k === 'swap' || e.k === 'rotate') { fx.banner(e.k === 'swap' ? 'Hands swapped!' : 'Hands passed on!', 1200); layFans(st); renderHand(); await wait(600); return; }
     if (e.k === 'reshuffle') { fx.banner('New deck', 800); layDeck(st); return; }
     if (e.k === 'out') { stage.confetti(new THREE.Vector3(0, 0, 0), 1); fx.banner(st.pl[e.p].n + ' is out of cards!', 1800); await wait(1400); return; }

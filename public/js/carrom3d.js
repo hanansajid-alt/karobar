@@ -146,22 +146,30 @@ export function createCarromScene(colors) {
     ring.rotation.x = -Math.PI / 2; ring.position.y = -SHH / 2 + .01; m.add(ring); m.userData.ring = ring;
     return m;
   }
-  // a dashed ribbon along points (thick enough to see on a phone; WebGL lines are always 1 pixel)
-  function ribbonGeo(pts, w, dash, gap) {
-    const pos = [];
+  // a dashed ribbon along points (thick enough to see on a phone; WebGL lines are always 1 pixel).
+  // The buffer is made once and refilled, so moving your finger doesn't make new geometry every time.
+  function ribbonMesh(mat) {
+    const g = new THREE.BufferGeometry(), arr = new Float32Array(18 * 600);
+    g.setAttribute('position', new THREE.BufferAttribute(arr, 3).setUsage(THREE.DynamicDrawUsage)); g.setDrawRange(0, 0);
+    const m = new THREE.Mesh(g, mat); m.frustumCulled = false; return m;
+  }
+  function ribbonFill(mesh, pts, w, dash, gap) {
+    const attr = mesh.geometry.attributes.position, pos = attr.array; let n = 0;
     for (let i = 0; i + 1 < pts.length; i++) {
       const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz); if (L < 1e-4) continue;
       const ux = dx / L, uz = dz / L, nx = -uz * w / 2, nz = ux * w / 2;
-      for (let t = 0; t < L; t += dash + gap) {
+      for (let t = 0; t < L && n + 18 <= pos.length; t += dash + gap) {
         const t1 = Math.min(L, t + dash), x0 = a.x + ux * t, z0 = a.z + uz * t, x1 = a.x + ux * t1, z1 = a.z + uz * t1, y = a.y;
-        pos.push(x0 + nx, y, z0 + nz, x0 - nx, y, z0 - nz, x1 + nx, y, z1 + nz, x1 + nx, y, z1 + nz, x0 - nx, y, z0 - nz, x1 - nx, y, z1 - nz);
+        const q = [x0 + nx, y, z0 + nz, x0 - nx, y, z0 - nz, x1 + nx, y, z1 + nz, x1 + nx, y, z1 + nz, x0 - nx, y, z0 - nz, x1 - nx, y, z1 - nz];
+        for (let k = 0; k < 18; k++) pos[n++] = q[k];
       }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g;
+    attr.needsUpdate = true; mesh.geometry.setDrawRange(0, n / 3);
   }
   function makeGuide() {
     const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .9, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
-    const g = new THREE.Mesh(new THREE.BufferGeometry(), mat); g.renderOrder = 5; g.visible = false; stage.scene.add(g);
+    const g = ribbonMesh(mat); g.renderOrder = 5; g.visible = false; stage.scene.add(g);
+    const af = ribbonMesh(new THREE.MeshBasicMaterial({ color: '#ffd36b', transparent: true, opacity: .85, depthTest: false, toneMapped: false, side: THREE.DoubleSide })); af.renderOrder = 5; af.visible = false; stage.scene.add(af); S._afterMesh = af;
     // the pull-back band: stretches behind the striker like a catapult, green to red
     const pm = new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: .9, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
     const pw = new THREE.Group(); pw.visible = false; pw.renderOrder = 6; stage.scene.add(pw);
@@ -237,15 +245,13 @@ export function createCarromScene(colors) {
     let pts = tr.pts.map(q => W(q[0], q[1]).setY(TOP + SHH + .02));
     if (mode === 'short') { const end = W(s[0] + dx * 9, s[1] + dy * 9).setY(TOP + SHH + .02); pts = [pts[0], end]; }
     if (tr.after && mode === 'long') { pts.push(pts[pts.length - 1]); }
-    guide.line.geometry.dispose(); guide.line.geometry = ribbonGeo(pts, .075, .26, .14);
+    ribbonFill(guide.line, pts, .085, .26, .14);
     guide.line.visible = mode !== 'none'; guide.line.material.opacity = faint ? .5 : .9;
     if (tr.ghost && mode === 'long') { const g = W(tr.ghost[0], tr.ghost[1]); guide.ghost.position.set(g.x, TOP + .03, g.z); guide.ghost.visible = true; } else guide.ghost.visible = false;
     // the arrow the hit coin will take
-    if (S._after) { stage.scene.remove(S._after); S._after.geometry.dispose(); S._after = null; }
-    if (tr.after && mode === 'long') {
-      const l = new THREE.Mesh(ribbonGeo([W(tr.after[0], tr.after[1]).setY(TOP + CH + .03), W(tr.after[2], tr.after[3]).setY(TOP + CH + .03)], .07, .5, .001), new THREE.MeshBasicMaterial({ color: '#ffd36b', transparent: true, opacity: faint ? .45 : .85, depthTest: false, toneMapped: false, side: THREE.DoubleSide }));
-      l.renderOrder = 5; stage.scene.add(l); S._after = l;
-    }
+    const af = S._afterMesh;
+    if (tr.after && mode === 'long') { ribbonFill(af, [W(tr.after[0], tr.after[1]).setY(TOP + CH + .03), W(tr.after[2], tr.after[3]).setY(TOP + CH + .03)], .075, .5, .001); af.material.opacity = faint ? .45 : .85; af.visible = true; }
+    else af.visible = false;
     // the pull-back band behind the striker: longer and redder the harder the shot
     const w = W(s[0], s[1]), len = (C.RS * .6 + p * 9) * KS, ang = Math.atan2(-dy, -dx);
     const P = guide.power, bd = P.userData.band, kn = P.userData.knob;
@@ -255,7 +261,7 @@ export function createCarromScene(colors) {
     if (S.onPower) S.onPower(faint ? -1 : p);
     stage.dirty();
   }
-  function hideAim() { if (S.onPower) S.onPower(-1); guide.line.visible = guide.power.visible = guide.ghost.visible = false; if (S._after) { stage.scene.remove(S._after); S._after = null; } stage.dirty(); }
+  function hideAim() { if (S.onPower) S.onPower(-1); guide.line.visible = guide.power.visible = guide.ghost.visible = false; if (S._afterMesh) S._afterMesh.visible = false; stage.dirty(); }
 
   // board point under the finger
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TOP + SHH / 2)), hitP = new THREE.Vector3();
@@ -266,82 +272,107 @@ export function createCarromScene(colors) {
     return [hitP.x / KS, -hitP.z / KS];
   }
   function local(side, bx, by) { const sd = C.SIDES[side]; const rx = bx - sd.c[0], ry = by - sd.c[1]; return [rx * sd.r[0] + ry * sd.r[1], rx * sd.f[0] + ry * sd.f[1]]; }
+  const quick = () => { try { return localStorage.getItem('cr-quick') === '1'; } catch (e) { return false; } };
+  function sendLive() { if (!input) return; const a = input.aim; S.onLive && S.onLive({ x: input.x, a: a ? a.a : 0, p: a ? a.p : 0, on: !!a }); }
+  function redrawAim() { const me = myTurn(); if (me < 0 || !input) return; if (input.aim) showAim(st0.pl[me].side, input.x, input.aim.a, input.aim.p, false); else hideAim(); renderPanel(); }
+  function shoot() {
+    const me = myTurn(); if (me < 0 || !input || !input.aim || input.aim.p < 0.04) return;
+    const a = input.aim; input.aim = null; hideAim(); renderPanel();
+    S.onPick && S.onPick(me, { t: 'shot', x: input.x, a: Math.round(a.a * 10000) / 10000, p: Math.round(a.p * 1000) / 1000 });
+  }
   function bindInput() {
-    const el = stage.renderer.domElement; let touches = 0;
+    const el = stage.renderer.domElement; let touches = 0, pending = null, raf = 0;
     el.addEventListener('pointerdown', e => {
-      touches++; if (touches > 1) { if (input) { input.drag = null; hideAim(); } return; }
+      touches++; if (touches > 1) { if (input) input.drag = null; redrawAim(); return; }
       const me = myTurn(); if (me < 0) return;
       const st = st0, side = st.pl[me].side, b = boardAt(e); if (!b) return;
-      if (!input || input.seat !== me) input = { seat: me, x: defaultX(st, me) };
+      if (!input || input.seat !== me) input = { seat: me, x: defaultX(st, me), aim: null };
       const l = local(side, b[0], b[1]);
       const s = strikerAt(side, input.x), dS = Math.sqrt((b[0] - s[0]) ** 2 + (b[1] - s[1]) ** 2);
       if (dS < 4.2 || (Math.abs(l[1]) < 4.5 && Math.abs(l[0]) < C.BX + 4 && dS > 9)) input.drag = { mode: 'place', side, off: dS < 4.2 ? input.x - l[0] : 0 };
       else input.drag = { mode: 'aim', side };
       el.setPointerCapture && el.setPointerCapture(e.pointerId);
-      move(e);
+      handle(e);
     });
-    const move = e => {
+    // finger moves can come 120 times a second: only do the work once per screen frame
+    const handle = e => {
       if (!input || !input.drag || myTurn() < 0) return;
       const b = boardAt(e); if (!b) return; const d = input.drag, side = d.side;
       if (d.mode === 'place') {
-        const l = local(side, b[0], b[1]); let x = Math.max(-C.BX, Math.min(C.BX, l[0] + d.off));
+        const l = local(side, b[0], b[1]); const x = Math.max(-C.BX, Math.min(C.BX, l[0] + d.off));
         if (!C.placeOk(st0, side, x)) return; // can't sit on a coin
-        input.x = Math.round(x * 100) / 100; setStriker(side, input.x); hideAim(); if (slider) slider.value = input.x;
-        S.onLive && S.onLive({ x: input.x, a: 0, p: 0, on: false });
-        return;
+        input.x = Math.round(x * 100) / 100; setStriker(side, input.x); if (slider) slider.value = input.x;
+        if (input.aim) showAim(side, input.x, input.aim.a, input.aim.p, false);
+        sendLive(); return;
       }
       // pull back from the striker: the shot goes the other way
       const s = strikerAt(side, input.x), px = s[0] - b[0], py = s[1] - b[1], len = Math.sqrt(px * px + py * py);
-      if (len < 1.2) { d.p = 0; hideAim(); return; }
+      if (len < 1.2) return;
       const sd = C.SIDES[side], fw = (px * sd.f[0] + py * sd.f[1]) / len, sw = (px * sd.r[0] + py * sd.r[1]) / len;
-      if (fw < 0.06) { d.p = 0; hideAim(); return; } // pulling forward would shoot backwards
-      d.a = Math.max(-1.45, Math.min(1.45, Math.atan2(sw, fw)));
-      d.p = Math.min(1, Math.max(0, (len - 1.2) / 20));
-      d.back = fw > 0;
-      showAim(side, input.x, d.a, d.p, false);
-      S.onLive && S.onLive({ x: input.x, a: d.a, p: d.p, on: true });
+      if (fw < 0.06) return; // pulling forward would shoot backwards
+      input.aim = { a: Math.max(-1.45, Math.min(1.45, Math.atan2(sw, fw))), p: Math.min(1, Math.max(0.04, (len - 1.2) / 20)) };
+      d.moved = true;
+      showAim(side, input.x, input.aim.a, input.aim.p, false); renderPanel(); sendLive();
     };
-    el.addEventListener('pointermove', move);
+    el.addEventListener('pointermove', e => { if (!input || !input.drag) return; pending = e; if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pending) handle(pending); pending = null; }); });
     const up = () => {
       touches = Math.max(0, touches - 1);
       if (!input || !input.drag) return; const d = input.drag; input.drag = null;
+      if (pending) { handle(pending); pending = null; }
       if (d.mode !== 'aim' || myTurn() < 0) return;
-      hideAim();
-      if (!d.p || d.p < 0.04) { S.onLive && S.onLive({ x: input.x, a: 0, p: 0, on: false }); return; }
-      const me = myTurn();
-      S.onPick && S.onPick(me, { t: 'shot', x: input.x, a: Math.round(d.a * 10000) / 10000, p: Math.round(d.p * 1000) / 1000 });
+      if (quick() && d.moved) shoot(); else redrawAim();
     };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', () => { touches = 0; if (input) input.drag = null; hideAim(); });
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', () => { touches = 0; if (input) input.drag = null; redrawAim(); });
   }
-  // a slider for moving the striker exactly (handy on small phones)
+  // the panel at the top: striker position, then fine aim, power and the Shoot button
+  const IC = { l: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>', r: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
+    ccw: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9a8 8 0 1 1-1 6"/><path d="M5 3v6h6"/></svg>', cw: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 9a8 8 0 1 0 1 6"/><path d="M19 3v6h-6"/></svg>' };
+  let panel = {};
   function makeSlider() {
     const box = document.createElement('div'); box.id = 'crSlide'; box.className = 'hide';
-    box.innerHTML = '<button class="nb" data-n="-1" aria-label="Striker left">\u2039</button><label for="crX">Striker</label><input id="crX" type="range" min="-22" max="22" step="0.1" value="0"><button class="nb" data-n="1" aria-label="Striker right">\u203a</button><span id="crPow" aria-live="polite"></span>';
+    box.innerHTML = `<div class="cr-row"><button class="nb" data-n="-1" aria-label="Move striker left">${IC.l}</button><label for="crX">Striker</label><input id="crX" type="range" min="-22" max="22" step="0.1" value="0"><button class="nb" data-n="1" aria-label="Move striker right">${IC.r}</button></div>
+      <div class="cr-row" id="crAimRow"><button class="nb" data-rot="-1" aria-label="Turn aim left">${IC.ccw}</button><button class="nb" data-rot="1" aria-label="Turn aim right">${IC.cw}</button><label for="crP">Power</label><input id="crP" type="range" min="4" max="100" step="1" value="50"><button id="crShoot">Shoot</button></div>
+      <div class="cr-row cr-foot"><span id="crPow" aria-live="polite"></span><label class="qk"><input type="checkbox" id="crQuick"> Shoot when I let go</label></div>`;
     document.body.appendChild(box);
-    slider = box.querySelector('input');
+    slider = box.querySelector('#crX');
+    panel = { box, aimRow: box.querySelector('#crAimRow'), pow: box.querySelector('#crPow'), p: box.querySelector('#crP'), shoot: box.querySelector('#crShoot'), quick: box.querySelector('#crQuick') };
+    panel.quick.checked = quick();
+    panel.quick.onchange = () => { try { localStorage.setItem('cr-quick', panel.quick.checked ? '1' : '0'); } catch (e) { } };
     const moveTo = x => {
       const me = myTurn(); if (me < 0) return false; const side = st0.pl[me].side;
-      if (!input || input.seat !== me) input = { seat: me, x: 0 };
+      if (!input || input.seat !== me) input = { seat: me, x: 0, aim: null };
       x = Math.max(-C.BX, Math.min(C.BX, Math.round(x * 10) / 10));
       if (!C.placeOk(st0, side, x)) return false;
-      input.x = x; slider.value = x; setStriker(side, x); S.onLive && S.onLive({ x, a: 0, p: 0, on: false }); return true;
+      input.x = x; slider.value = x; setStriker(side, x); if (input.aim) showAim(side, x, input.aim.a, input.aim.p, false); sendLive(); return true;
     };
     slider.addEventListener('input', () => moveTo(+slider.value));
-    // the arrows nudge the striker a little (hold to keep moving); they jump over coins
-    let hold = 0;
-    box.querySelectorAll('.nb').forEach(b => {
-      const step = () => { const dir = +b.dataset.n; let x = input ? input.x : 0; for (let k = 0; k < 40; k++) { x += dir * .5; if (x < -C.BX || x > C.BX || moveTo(x)) break; } };
-      b.addEventListener('pointerdown', e => { e.preventDefault(); step(); clearInterval(hold); hold = setInterval(step, 90); });
-      ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, () => clearInterval(hold)));
-    });
-    const pow = box.querySelector('#crPow');
-    S.onPower = p => { pow.textContent = p < 0 ? '' : 'Power ' + Math.round(p * 100) + '%'; pow.style.color = p < 0 ? '' : 'hsl(' + Math.round(120 - p * 120) + ',90%,60%)'; };
+    // hold a button to keep going; it speeds up the longer you hold
+    const repeat = (b, step) => {
+      let t = 0, n = 0; const stop = () => { clearTimeout(t); t = 0; };
+      const go = () => { step(n++); t = setTimeout(go, n < 4 ? 180 : n < 12 ? 80 : 40); };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); stop(); n = 0; go(); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(k => b.addEventListener(k, stop));
+    };
+    box.querySelectorAll('[data-n]').forEach(b => repeat(b, () => { const dir = +b.dataset.n; let x = input ? input.x : 0; for (let k = 0; k < 40; k++) { x += dir * .5; if (x < -C.BX || x > C.BX || moveTo(x)) break; } }));
+    // fine aim: a quarter of a degree a tap
+    box.querySelectorAll('[data-rot]').forEach(b => repeat(b, n => { if (!input || !input.aim) return; input.aim.a = Math.max(-1.45, Math.min(1.45, input.aim.a + (+b.dataset.rot) * (n < 12 ? .0045 : .012))); redrawAim(); sendLive(); }));
+    panel.p.addEventListener('input', () => { if (!input || !input.aim) return; input.aim.p = +panel.p.value / 100; redrawAim(); sendLive(); });
+    panel.shoot.onclick = shoot;
+    S.onPower = () => { };
     return box;
+  }
+  function renderPanel() {
+    if (!panel.box) return;
+    const a = input && input.aim;
+    panel.aimRow.classList.toggle('off', !a);
+    panel.aimRow.querySelectorAll('button,input').forEach(x => { x.disabled = !a; });
+    if (a) { panel.p.value = Math.round(a.p * 100); panel.pow.textContent = 'Power ' + Math.round(a.p * 100) + '%'; panel.pow.style.color = 'hsl(' + Math.round(120 - a.p * 120) + ',90%,60%)'; }
+    else { panel.pow.textContent = 'Drag back from the striker to aim'; panel.pow.style.color = ''; }
   }
 
   // ---------- the scene interface used by the game shell ----------
   S.init = container => {
-    stage = createStage(container, { size: 2 * C.H * KS + (innerWidth < innerHeight ? 2.2 : 3.2), skyTop: '#3b2a5e', skyMid: '#1a1636', rim: '#ffcf8a', felt: '#2b1a10', lamp: 34, el: a => a < 0.8 ? 1.28 : 1.18 });
+    stage = createStage(container, { size: 2 * C.H * KS + (innerWidth < innerHeight ? 2.2 : 3.2), skyTop: '#3b2a5e', skyMid: '#1a1636', rim: '#ffcf8a', felt: '#2b1a10', lamp: 34, maxDpr: 1.5, shadowSize: 1024, el: a => a < 0.8 ? 1.28 : 1.18 });
     buildBoard();
     striker = makeStriker(); striker.visible = false;
     const g = makeGuide(); guide = g; power = g.power; ghost = g.ghost; void power; void ghost;
@@ -371,8 +402,8 @@ export function createCarromScene(colors) {
     const me = myTurn();
     striker.userData.ring.visible = me >= 0;
     if (slider) {
-      slider.parentNode.classList.toggle('hide', me < 0);
-      if (me >= 0) { if (!input || input.seat !== me) input = { seat: me, x: defaultX(st, me) }; slider.value = input.x; setStriker(st.pl[me].side, input.x); }
+      panel.box.classList.toggle('hide', me < 0);
+      if (me >= 0) { if (!input || input.seat !== me) input = { seat: me, x: defaultX(st, me), aim: null }; slider.value = input.x; setStriker(st.pl[me].side, input.x); redrawAim(); }
     }
     stage.dirty();
   };

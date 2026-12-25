@@ -125,11 +125,20 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---------- Carrom: striker slider ---------- */
-#crSlide{position:fixed;z-index:4;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);width:min(520px,calc(100% - 20px));display:flex;align-items:center;gap:10px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:999px;padding:6px 16px}
-#crSlide label{font-weight:800;font-size:14px}
-#crSlide .nb{min-height:36px;min-width:36px;padding:0;border-radius:50%;font-size:22px;line-height:1;background:rgba(255,244,220,.12);color:var(--ivory);border:1px solid var(--line);touch-action:none}
-#crSlide .nb:active{background:var(--gold);color:var(--night)}
-#crPow{min-width:84px;text-align:right;font-weight:800;font-size:14px;font-variant-numeric:tabular-nums}
+#crSlide{position:fixed;z-index:4;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);width:min(540px,calc(100% - 16px));display:flex;flex-direction:column;gap:6px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:18px;padding:8px 12px}
+#crSlide .cr-row{display:flex;align-items:center;gap:8px}
+#crSlide label{font-weight:800;font-size:14px;white-space:nowrap}
+#crSlide input[type=range]{flex:1;min-height:34px;padding:0;background:transparent;accent-color:var(--gold)}
+#crSlide .nb{flex:none;min-height:40px;min-width:40px;padding:0;border-radius:12px;background:rgba(255,244,220,.12);color:var(--ivory);border:1px solid var(--line);touch-action:none}
+#crSlide .nb svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+#crSlide .nb:active:not(:disabled){background:var(--gold);color:var(--night)}
+#crShoot{flex:none;min-height:44px;padding:0 22px;border-radius:14px;font:800 19px "Baloo 2";background:linear-gradient(180deg,#ff5a93,#e0206a);color:#fff;box-shadow:0 4px 0 #9d1048}
+#crShoot:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #9d1048}
+#crAimRow.off{opacity:.4}
+#crSlide .cr-foot{justify-content:space-between;font-size:13px}
+#crPow{font-weight:800;font-variant-numeric:tabular-nums;color:var(--soft)}
+#crSlide .qk{display:flex;align-items:center;gap:6px;font-weight:700;font-size:13px;color:var(--soft);cursor:pointer}
+#crSlide .qk input{width:18px;height:18px;min-height:0;accent-color:var(--gold)}
 #crSlide input{flex:1;min-height:32px;padding:0;background:transparent;accent-color:var(--gold)}
 
 /* ---------- ONU: your hand, the ONU and Catch buttons, pickers ---------- */
@@ -175,3 +184,15 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 #onuSpot b{font:800 20px "Baloo 2";margin-top:6px}
 #onuSpot span{color:var(--soft);font-weight:700;text-transform:capitalize}
 #onuSpot .pc{color:#fff;padding:2px 12px;border-radius:999px;text-shadow:0 1px 2px rgba(0,0,0,.5)}
+
+/* ONU: arguing a catch */
+#onuVote{position:fixed;z-index:20;left:50%;top:50%;transform:translate(-50%,-60%);width:min(400px,calc(100% - 24px))}
+#onuVote .vc{background:var(--panel);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:2px solid var(--gold);border-radius:20px;padding:16px 16px 12px;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.55);animation:catchIn .3s cubic-bezier(.2,1.4,.4,1)}
+#onuVote h3{font-size:24px;margin-bottom:4px}
+#onuVote p{margin:0 0 12px;color:var(--soft);font-weight:700}
+#onuVote .vb{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#onuVote .vb button{flex:1 1 140px;min-height:52px;font-size:17px}
+#onuVote .vb .yes{background:#1ea85a;color:#fff}
+#onuVote .vb .no{background:#e0394a;color:#fff}
+#onuVote .vf{margin-top:10px;font-size:13px;color:var(--soft);font-weight:700}
+#onuVote .vt{color:var(--gold);font-variant-numeric:tabular-nums}

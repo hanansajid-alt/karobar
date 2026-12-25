@@ -12,7 +12,7 @@ export function createStage(container, opts) {
   opts = opts || {};
   const low = (() => { try { return localStorage.getItem('kb-low') === '1'; } catch (e) { return false; } })() || (navigator.deviceMemory && navigator.deviceMemory <= 2);
   const renderer = new THREE.WebGLRenderer({ antialias: !low, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : 2));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, low ? 1 : (opts.maxDpr || 2)));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;
   renderer.shadowMap.enabled = !low;
@@ -30,7 +30,7 @@ export function createStage(container, opts) {
   scene.add(new THREE.HemisphereLight('#c8d2ff', '#2a1a10', 0.3));
   const key = new THREE.DirectionalLight('#fff0d8', 1.15);
   key.position.set(-8, 22, 10); key.castShadow = !low;
-  key.shadow.mapSize.set(2048, 2048); const sc = key.shadow.camera; sc.left = sc.bottom = -13; sc.right = sc.top = 13; sc.near = 4; sc.far = 60; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02;
+  key.shadow.mapSize.set(opts.shadowSize || 2048, opts.shadowSize || 2048); const sc = key.shadow.camera; sc.left = sc.bottom = -13; sc.right = sc.top = 13; sc.near = 4; sc.far = 60; key.shadow.bias = -0.0006; key.shadow.normalBias = 0.02;
   scene.add(key);
   const rim = new THREE.DirectionalLight(opts.rim || '#7fd8ff', 0.55); rim.position.set(12, 8, -14); scene.add(rim);
   // a warm lamp over the table: bright board, softly darker edges

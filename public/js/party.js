@@ -366,6 +366,9 @@ export function startParty(game) {
   }
   function localBots() {
     if (P.mode !== 'local' || !P.st || P.st.phase === 'over') return;
+    // the rules are waiting on a clock (an ONU vote)
+    const w = E.wait ? E.wait(P.st) : 0;
+    if (w) { const key = JSON.stringify([P.st.appeal && P.st.appeal.n, P.st.appeal && P.st.appeal.stage]); if (P.waitKey !== key) { clearTimeout(P.waitT); P.waitKey = key; P.waitT = setTimeout(() => { if (P.mode === 'local' && E.timeout(P.st)) ingest(P.st); }, w); } return; }
     const a = E.actor(P.st); if (a < 0 || !P.st.pl[a].bot) return;
     clearTimeout(P.botT);
     P.botT = setTimeout(() => { if (P.mode !== 'local' || P.busy) return; const act = E.bot(P.st); if (act) { E.apply(P.st, a, act); ingest(P.st); } }, P.st.uncalled >= 0 && !P.st.pl[P.st.uncalled].bot ? 3500 : 450);

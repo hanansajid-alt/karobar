@@ -76,6 +76,8 @@ function simpleGame(G, title, page, tokens) {
     force(a, v) { a.dice = v; }, end: (st, why) => G.end(st, why), skip: st => G.skip(st), move: (st, i, k, to) => G.adminMove(st, i, k, to),
     cash: G.adminCash ? (st, i, amt) => G.adminCash(st, i, amt) : null, turn: G.adminTurn ? (st, i) => G.adminTurn(st, i) : null,
     view: G.view ? (st, seat) => G.view(st, seat) : null,
+    // something waiting on a clock inside the rules (the ONU vote): how long, and what happens when time is up
+    wait: G.wait ? st => G.wait(st) : null, timeout: G.timeout ? st => G.timeout(st) : null,
     winners: st => st.winners && st.winners.length ? st.winners : (st.winner >= 0 ? [st.winner] : []), timer: s => (s && s.timer) || 0,
     bye: n => n + ' left the game.', late: n => n + ' didn\u2019t come back within 2 minutes and leaves the game.'
   };
@@ -556,7 +558,17 @@ export class Room extends DurableObject {
     });
     const t = this.actorDue();
     if (t !== null && (due === null || t < due)) due = t;
+    const w = this.waitDue();
+    if (w !== null && (due === null || w < due)) due = w;
     return due;
+  }
+  // the rules are waiting on a clock (an ONU vote): when does it run out?
+  waitDue() {
+    const r = this.room, st = r && r.st; if (!st || !this.g.wait) return null;
+    const ms = this.g.wait(st); if (!ms) return null;
+    const key = st.appeal ? st.appeal.n + ':' + st.appeal.stage : 'w';
+    if (r.waitKey !== key) { r.waitKey = key; r.waitAt = Date.now(); }
+    return r.waitAt + ms;
   }
   // do whatever is due now
   async tick() {
@@ -576,6 +588,8 @@ export class Room extends DurableObject {
       if (now >= s.offSince + this.grace) { changed = this.g.forfeit(st, i, this.g.late(s.name)) || changed; this.acc().clearActive(s.pid, r.code).catch(() => { }); }
     });
     if (changed) { await this.sendState(); return; }
+    const wd = this.waitDue();
+    if (wd !== null && wd <= now + 100 && this.g.timeout(st)) { await this.sendState(); return; }
     const due = this.actorDue();
     if (due && due <= now + 100) return this.autoAct();
   }

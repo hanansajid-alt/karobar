@@ -63,6 +63,29 @@
     return i;
   }
   function actor(st) { return st.phase === 'play' || st.phase === 'drawn' ? st.turn : -1; }
+  // ---------- catching, defending, voting ----------
+  // A catch can be argued: the caught player says "I did say ONU!", then the other people vote.
+  var DEFEND_MS = 10000, VOTE_MS = 15000;
+  function humansBut(st, who) { return st.pl.map(function (p, i) { return i; }).filter(function (i) { return i !== who && !st.pl[i].bot && !st.pl[i].out; }); }
+  function penalty(st, u, why) {
+    var ap = st.appeal; st.appeal = null; if (ap) st.phase = ap.back;
+    ev(st, { k: 'caught', p: u, text: why });
+    draw(st, u, 2, 'catch');
+  }
+  function resolveVote(st) {
+    var ap = st.appeal, yes = 0, no = 0;
+    Object.keys(ap.votes).forEach(function (k) { if (ap.votes[k]) yes++; else no++; });
+    if (yes > no) { st.appeal = null; st.phase = ap.back; ev(st, { k: 'appealok', p: ap.who, yes: yes, no: no, text: 'The others agree ' + st.pl[ap.who].n + ' said ONU (' + yes + ' to ' + no + '). The catch is cancelled.' }); }
+    else penalty(st, ap.who, (yes + no ? 'The vote says no (' + yes + ' to ' + no + '). ' : 'Nobody backed them up. ') + st.pl[ap.who].n + ' draws 2.');
+  }
+  // how long until the server (or this device) should move things on by itself
+  function wait(st) { return st.appeal ? (st.appeal.stage === 'defend' ? DEFEND_MS : VOTE_MS) : 0; }
+  function timeout(st) {
+    var ap = st.appeal; if (!ap) return false;
+    if (ap.stage === 'defend') penalty(st, ap.who, st.pl[ap.who].n + ' didn\u2019t answer and draws 2.');
+    else resolveVote(st);
+    return true;
+  }
   function top(st) { return st.pile[st.pile.length - 1]; }
   // can this card go on the pile now?
   function playable(st, p, id) {
@@ -104,11 +127,31 @@
     // these two can come from anyone, any time
     if (a.t === 'catch') {
       var u = st.uncalled;
-      if (u < 0 || u === p) return { ok: false, err: 'Nobody to catch right now.' };
+      if (u < 0 || u === p || st.appeal) return { ok: false, err: 'Nobody to catch right now.' };
       st.uncalled = -1;
-      ev(st, { k: 'catch', p: p, who: u, text: pl.n + ' caught ' + st.pl[u].n + '!' });
-      draw(st, u, 2, 'catch');
+      ev(st, { k: 'catch', p: p, who: u, text: pl.n + ' says ' + st.pl[u].n + ' didn\u2019t say ONU!' });
+      // a person can defend themselves if there is someone to vote; a computer player just draws
+      if (!st.pl[u].bot && humansBut(st, u).length) { st.appeal = { n: st.eid, who: u, by: p, stage: 'defend', votes: {}, back: st.phase }; st.phase = 'appeal'; }
+      else penalty(st, u, st.pl[u].n + ' draws 2.');
       return { ok: true };
+    }
+    if (st.appeal) {
+      var ap = st.appeal;
+      if (a.t === 'defend' || a.t === 'accept') {
+        if (p !== ap.who || ap.stage !== 'defend') return { ok: false, err: 'Not now.' };
+        if (a.t === 'accept') { penalty(st, p, pl.n + ' admits it and draws 2.'); return { ok: true }; }
+        ap.stage = 'vote'; ap.n = st.eid + 1; ap.voters = humansBut(st, p);
+        ev(st, { k: 'appeal', p: p, text: pl.n + ' says: I did say ONU! Did you hear it?' });
+        return { ok: true };
+      }
+      if (a.t === 'vote') {
+        if (ap.stage !== 'vote' || ap.voters.indexOf(p) < 0) return { ok: false, err: 'You can\u2019t vote on this one.' };
+        ap.votes[p] = !!a.yes;
+        ev(st, { k: 'vote', p: p, text: pl.n + ' voted.' });
+        if (Object.keys(ap.votes).length >= ap.voters.length) resolveVote(st);
+        return { ok: true };
+      }
+      return { ok: false, err: 'Wait for the ONU vote to finish.' };
     }
     if (a.t === 'onu') {
       if (st.uncalled === p) { st.uncalled = -1; st.called[p] = true; ev(st, { k: 'onu', p: p, text: pl.n + ': ONU!' }); return { ok: true }; }
@@ -258,13 +301,14 @@
     // their cards go to the bottom of the deck
     st.deck = st.hands[p].concat(st.deck); st.hands[p] = [];
     if (st.uncalled === p) st.uncalled = -1;
+    if (st.appeal) { var ap0 = st.appeal; st.appeal = null; st.phase = ap0.back; }
     ev(st, { k: 'leave', p: p, text: why || (pl.n + ' left the game.') });
     var left = st.pl.map(function (x, i) { return i; }).filter(function (i) { return !st.pl[i].out; });
     if (left.length <= 1) { over(st, left.length ? left[0] : -1); return true; }
     if (st.turn === p) { st.stack = 0; st.stackV = null; st.drawn = -1; st.phase = 'play'; st.turn = nextFrom(st, p, 1); ev(st, { k: 'turn', p: st.turn }); }
     return true;
   }
-  function skip(st) { if (st.phase === 'over') return false; ev(st, { k: 'msg', text: st.pl[st.turn].n + '\u2019s turn was skipped.' }); st.stack = 0; st.stackV = null; endTurn(st, false); return true; }
+  function skip(st) { if (st.phase === 'over') return false; if (st.appeal) { st.phase = st.appeal.back; st.appeal = null; } ev(st, { k: 'msg', text: st.pl[st.turn].n + '\u2019s turn was skipped.' }); st.stack = 0; st.stackV = null; endTurn(st, false); return true; }
   // admin: k = 0 give this player a card of kind `to` (e.g. 'rS', 'W4'), 1 = they draw `to` cards, 2 = take a card of kind `to` away
   function adminMove(st, p, k, to) {
     var pl = st.pl[p]; if (!pl || pl.out || st.phase === 'over') return false;
@@ -292,11 +336,11 @@
   }
   function adminCash(st, p, amt) { var pl = st.pl[p]; amt = amt | 0; if (!pl || !amt) return false; pl.pts = Math.max(0, pl.pts + amt); ev(st, { k: 'msg', text: 'The admin gave ' + pl.n + ' ' + amt + ' points.' }); return true; }
   function adminTurn(st, p) { if (!st.pl[p] || st.pl[p].out || st.phase === 'over') return false; st.turn = p; st.phase = 'play'; st.drawn = -1; ev(st, { k: 'turn', p: p }); return true; }
-  function end(st, why) { if (st.phase === 'over') return false; ev(st, { k: 'msg', text: why || 'The game was ended.' }); over(st, -1); return true; }
+  function end(st, why) { if (st.phase === 'over') return false; st.appeal = null; ev(st, { k: 'msg', text: why || 'The game was ended.' }); over(st, -1); return true; }
 
   K.Onu = {
     CARD: CARD, COLS: COLS, CNAME: CNAME, DEFAULTS: DEFAULTS, cardName: cardName, points: points,
-    settings: settings, newGame: newGame, apply: apply, actor: actor, playable: playable, bot: bot, view: view,
+    settings: settings, newGame: newGame, apply: apply, actor: actor, playable: playable, bot: bot, view: view, wait: wait, timeout: timeout, DEFEND_MS: DEFEND_MS, VOTE_MS: VOTE_MS,
     forfeit: forfeit, skip: skip, adminMove: adminMove, adminCash: adminCash, adminTurn: adminTurn, end: end, maxPlayers: 6
   };
 })();
