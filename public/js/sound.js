@@ -15,6 +15,15 @@
     g.gain.setValueAtTime(vol || 0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + d);
     o.connect(g); g.connect(c.destination); o.start(t); o.stop(t + d);
   }
+  // a short filtered noise hit: wood, card, cloth
+  function hit(d, freq, q, vol, type, delay) {
+    if (!on) return; var c = ac(); if (!c) return;
+    var n = Math.max(1, Math.floor(c.sampleRate * d)), buf = c.createBuffer(1, n, c.sampleRate), a = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) a[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 4);
+    var s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), t = c.currentTime + (delay || 0);
+    f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q || 1; g.gain.value = vol;
+    s.buffer = buf; s.connect(f); f.connect(g); g.connect(c.destination); s.start(t);
+  }
   function noise(d, vol) {
     if (!on) return; var c = ac(); if (!c) return;
     var n = c.sampleRate * d, buf = c.createBuffer(1, n, c.sampleRate), a = buf.getChannelData(0);
@@ -41,19 +50,24 @@
     climb: function () { [392, 494, 587, 698, 784].forEach(function (f, i) { setTimeout(function () { tone(f, 0.1, 'triangle', 0.06); }, i * 70); }); },
     hiss: function () { noise(0.7, 0.35); tone(300, 0.6, 'sine', 0.04, 90); },
     // carrom: wood on wood (k = 0 coin, 1 frame), a coin dropping into a pocket, the striker going in
-    clack: function (k, v) { if (!on) return; var c = ac(); if (!c) return; v = Math.max(0.08, v || 0.5); tone(k ? 180 : 1900 + Math.random() * 500, k ? 0.06 : 0.035, k ? 'triangle' : 'square', 0.05 * v); if (!k) tone(3200, 0.02, 'sine', 0.03 * v); },
-    flick: function () { noise(0.08, 0.25); },
-    drop: function () { tone(520, 0.08, 'triangle', 0.08); setTimeout(function () { tone(260, 0.16, 'sine', 0.08, 140); }, 60); },
+    // wood on wood: a bright click for coins touching, a duller knock on the frame
+    clack: function (k, v) { v = Math.max(0.1, v || 0.5); if (k) { hit(0.07, 420, 2.5, 0.9 * v); tone(150, 0.06, 'sine', 0.05 * v); } else { hit(0.03, 2600 + Math.random() * 900, 4, 1.1 * v); hit(0.02, 5200, 3, 0.4 * v); } },
+    flick: function () { hit(0.025, 3500, 2, 0.8); hit(0.05, 900, 1.5, 0.5, 'bandpass', 0.01); },
+    drop: function () { hit(0.05, 1800, 3, 0.7); tone(190, 0.18, 'sine', 0.09, 110); hit(0.2, 700, 1, 0.25, 'lowpass', 0.07); },
     foul: function () { tone(260, 0.35, 'sawtooth', 0.05, 90); },
     // cards
-    deal: function () { noise(0.05, 0.18); },
-    snap: function () { noise(0.06, 0.3); tone(900, 0.04, 'triangle', 0.04); },
+    // cards: a soft swish when dealt, a crisp snap on the pile, a riffle when shuffled
+    deal: function () { hit(0.07, 4200, 0.8, 0.45, 'highpass'); },
+    snap: function () { hit(0.03, 3000, 1.2, 1.0); hit(0.08, 600, 1, 0.35, 'lowpass', 0.01); },
+    shuffle: function () { for (var i = 0; i < 22; i++) hit(0.02, 3500 + Math.random() * 1500, 1.5, 0.35 + Math.random() * 0.2, 'bandpass', i * 0.028 + Math.random() * 0.01); },
+    // caught without saying ONU: a teasing nyah-nyah (the funny sound pack has a fuller one)
+    taunt: function () { [[784, 0], [659, 230], [880, 460], [784, 640], [659, 820]].forEach(function (n) { setTimeout(function () { tone(n[0], 0.2, 'sawtooth', 0.05); }, n[1]); }); },
     shout: function () { [659, 880, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, 0.16, 'square', 0.05); }, i * 70); }); },
     home: function () { [784, 988, 1175].forEach(function (f, i) { setTimeout(function () { tone(f, 0.18, 'sine', 0.07); }, i * 90); }); }
   };
   // ---------- the admin's own clips (uploaded in the Admin panel) ----------
   // the built-in funny sound pack (files in /sounds), used unless the admin switched it off or uploaded their own
-  var PACK = ['win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_catch', 'onu_plus', 'onu_skip', 'onu_wild'];
+  var PACK = ['win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_catch', 'onu_caught', 'onu_plus', 'onu_skip', 'onu_wild'];
   var custom = {}, buffers = {}, loading = {}, playing = null;
   function url(key) { var v = custom[key]; return v === 'pack' ? '/sounds/' + key + '.mp3' : '/api/sound/' + key + '?v=' + v; }
   function load(key) {

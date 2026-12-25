@@ -503,7 +503,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
     ['lu_six', 'Ludo: rolling a 6'], ['lu_capture', 'Ludo: capturing a token'], ['lu_home', 'Ludo: a token reaching home'],
     ['sn_six', 'Saanp Seedhi: rolling a 6'], ['sn_snake', 'Saanp Seedhi: snake bite'], ['sn_ladder', 'Saanp Seedhi: climbing a ladder'], ['sn_finish', 'Saanp Seedhi: reaching 100'],
     ['cr_pocket', 'Carrom: pocketing a coin'], ['cr_queen', 'Carrom: covering the queen'], ['cr_foul', 'Carrom: striker in the pocket'],
-    ['onu_call', 'ONU: someone says ONU'], ['onu_catch', 'ONU: catching someone'], ['onu_plus', 'ONU: +2 or +4 lands'], ['onu_skip', 'ONU: being skipped'], ['onu_wild', 'ONU: a wild card']];
+    ['onu_call', 'ONU: someone says ONU'], ['onu_catch', 'ONU: catching someone'], ['onu_caught', 'ONU: caught without saying ONU (draws 2)'], ['onu_plus', 'ONU: +2 or +4 lands'], ['onu_skip', 'ONU: being skipped'], ['onu_wild', 'ONU: a wild card']];
   var soundFor = null, previewAudio = null;
   function loadSounds() {
     api('/api/admin/sounds').then(function (r) {
@@ -523,7 +523,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
     if (b.dataset.src) { if (previewAudio) previewAudio.pause(); previewAudio = new Audio(b.dataset.src); previewAudio.play().catch(function () { toast('Could not play it here.'); }); setTimeout(function () { if (previewAudio) previewAudio.pause(); }, 15000); }
     if (b.dataset.sdel) { api('/api/admin/sound-delete', { key: b.dataset.sdel }).then(function () { toast(packOn() && PACK[b.dataset.sdel] ? 'Back to the funny pack sound.' : 'Back to the normal sound.'); loadSounds(); }); }
   });
-  var PACK = { win: 'dhol roll, fanfare and cheering', ty_rent: 'sad trombone', ty_buy: 'cash register', ty_build: 'hammer and ding', ty_jail: 'police siren', ty_go: 'coins and ta-da', ty_card: 'magic harp', ty_bankrupt: 'falling whistle and crash', lu_six: 'dhol beat', lu_capture: 'bonk', lu_home: 'little fanfare', sn_six: 'dhol beat', sn_snake: 'hiss and slide whistle', sn_ladder: 'rising whistle and boing', sn_finish: 'fanfare and cheering', cr_pocket: 'clack, drop and ding', cr_queen: 'royal fanfare', cr_foul: 'buzzer', onu_call: 'ta-daa horn', onu_catch: 'referee whistle and bonk', onu_plus: 'uh-oh', onu_skip: 'zip and pop', onu_wild: 'magic shimmer' };
+  var PACK = { win: 'dhol roll, fanfare and cheering', ty_rent: 'sad trombone', ty_buy: 'cash register', ty_build: 'hammer and ding', ty_jail: 'police siren', ty_go: 'coins and ta-da', ty_card: 'magic harp', ty_bankrupt: 'falling whistle and crash', lu_six: 'dhol beat', lu_capture: 'bonk', lu_home: 'little fanfare', sn_six: 'dhol beat', sn_snake: 'hiss and slide whistle', sn_ladder: 'rising whistle and boing', sn_finish: 'fanfare and cheering', cr_pocket: 'clack, drop and ding', cr_queen: 'royal fanfare', cr_foul: 'buzzer, sad trombone and a laugh', onu_call: 'ta-daa horn', onu_catch: 'referee whistle and bonk', onu_caught: 'nyah-nyah on a kazoo, a laugh and ba-dum-tss', onu_plus: 'uh-oh', onu_skip: 'zip and pop', onu_wild: 'magic shimmer' };
   function packOn() { return !(cfg.site && cfg.site.soundPack === false); }
   $('packOn').onchange = function () { saveSite({ soundPack: this.checked }, this.checked ? 'Funny sound pack on.' : 'Funny sound pack off.'); cfg.site = cfg.site || {}; cfg.site.soundPack = this.checked; loadSounds(); };
   // ----- song cutter: pick any song, choose the part, the browser cuts and shrinks it -----

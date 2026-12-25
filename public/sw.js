@@ -1,6 +1,6 @@
 /* Desi Adda service worker: makes the game installable and lets it open quickly (and offline for local games).
    Always tries the network first so players get updates; falls back to the saved copy. Never touches game traffic. */
-const CACHE = 'desiadda-v17';
+const CACHE = 'desiadda-v18';
 const SHELL = ['/', '/index.html', '/tycoon', '/ludo', '/snakes', '/carrom', '/onu', '/manifest.webmanifest', '/css/party.css',
   '/js/adda.js', '/js/data.js', '/js/engine.js', '/js/ai.js', '/js/scene3d.js', '/js/sound.js', '/js/wsclient.js', '/js/voice.js', '/js/ui.js',
   '/js/party.js', '/js/stage3d.js', '/js/ludo-engine.js', '/js/ludo3d.js', '/js/ludo.js', '/js/snakes-engine.js', '/js/snakes3d.js', '/js/snakes.js',

@@ -19,7 +19,7 @@ const IDLE_ROOM_MS = 1000 * 60 * 60 * 24 * 3; // forget rooms nobody has touched
 const SESSION_DAYS = 90;
 
 // moments in the games that can play the admin's own sound clip
-const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_plus', 'onu_skip', 'onu_wild', 'onu_catch'];
+const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_caught', 'onu_plus', 'onu_skip', 'onu_wild', 'onu_catch'];
 const SOUND_MAX = 1500000;
 // settings the admin can change from the Admin panel (stored in the Accounts object)
 const SITE_DEFAULTS = { soundPack: true, tagline: '', games: { ludo: true, snakes: true, tycoon: true, carrom: true, onu: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };

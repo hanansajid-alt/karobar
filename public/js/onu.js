@@ -52,6 +52,6 @@ startParty({
   adminMoveHtml: () => '<select id="adCard" aria-label="Card">' + kinds.map(k => `<option value="${k[0]}">${esc(k[1])}</option>`).join('') + '</select><input id="adN" type="number" min="1" max="10" value="2" style="width:80px" aria-label="How many to draw">',
   adminMoveButtons: '<button class="ghost" data-ad="move:0">Give this card</button><button class="ghost" data-ad="move:2">Take it away</button><button class="ghost" data-ad="move:1">Make them draw</button>',
   adminMoveRead: (m, which) => ({ k: +which || 0, to: which === '1' ? +m.querySelector('#adN').value : m.querySelector('#adCard').value }),
-  soundKey: e => e.k === 'onu' ? 'onu_call' : e.k === 'catch' ? 'onu_catch' : e.k === 'skip' ? 'onu_skip' : e.k === 'draw' && (e.why === 'plus' || e.why === 'stack') ? 'onu_plus' : e.k === 'play' && O.CARD[e.card] && O.CARD[e.card].c === 'k' ? 'onu_wild' : null,
+  soundKey: e => e.k === 'onu' ? 'onu_call' : e.k === 'catch' ? 'onu_catch' : e.k === 'caught' ? 'onu_caught' : e.k === 'skip' ? 'onu_skip' : e.k === 'draw' && (e.why === 'plus' || e.why === 'stack') ? 'onu_plus' : e.k === 'play' && O.CARD[e.card] && O.CARD[e.card].c === 'k' ? 'onu_wild' : null,
   scene
 });

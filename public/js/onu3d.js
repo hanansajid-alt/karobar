@@ -342,6 +342,7 @@ export function createOnuScene(colors) {
       // gather everything, then deal round the table
       pileMeshes.forEach(drop); pileMeshes = []; Object.values(fans).forEach(l => l.forEach(drop)); fans = {};
       const n = st.pl.length, flights = [];
+      sd.shuffle && sd.shuffle(); await wait(650);
       for (let r = 0; r < Math.min(e.n, 5); r++) for (let i = 0; i < n; i++) {
         if (st.pl[i].out) continue;
         const m = makeCard(-1); m.rotation.z = Math.PI; m.position.copy(DECK).setY(-.2);
@@ -388,7 +389,7 @@ export function createOnuScene(colors) {
     if (e.k === 'catch') { sd.capture && sd.capture(); fx.banner('Caught! ' + st.pl[e.who].n + ' didn\u2019t say ONU', 1400); await wait(500); return; }
     if (e.k === 'appeal') { fx.banner(st.pl[e.p].n + ': I said ONU!', 1300); await wait(400); return; }
     if (e.k === 'appealok') { sd.home && sd.home(); fx.banner('Catch cancelled!', 1400); await wait(500); return; }
-    if (e.k === 'caught') { fx.banner(st.pl[e.p].n + ' draws 2', 1100); await wait(300); return; }
+    if (e.k === 'caught') { sd.taunt && sd.taunt(); fx.banner('Caught! ' + st.pl[e.p].n + ' draws 2', 1600); await wait(500); return; }
     if (e.k === 'swap' || e.k === 'rotate') { fx.banner(e.k === 'swap' ? 'Hands swapped!' : 'Hands passed on!', 1200); layFans(st); renderHand(); await wait(600); return; }
     if (e.k === 'reshuffle') { fx.banner('New deck', 800); layDeck(st); return; }
     if (e.k === 'out') { stage.confetti(new THREE.Vector3(0, 0, 0), 1); fx.banner(st.pl[e.p].n + ' is out of cards!', 1800); await wait(1400); return; }
