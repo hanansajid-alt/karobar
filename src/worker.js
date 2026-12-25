@@ -536,7 +536,9 @@ export class Room extends DurableObject {
     if (st.pl[a].bot) {
       const humans = r.seats.filter(s => !s.bot && this.sockets(s.pid).length > 0);
       const allIdle = humans.every(s => (s.idle || 0) >= st.eid);
-      return allIdle ? Math.max(Date.now() + 50, (r.stateAt || 0) + 650) : (r.stateAt || Date.now()) + 15000;
+      // ONU: someone is down to one card without saying it; give the others a moment to catch them
+      const wait = st.uncalled >= 0 && !st.pl[st.uncalled].bot ? 3500 : 650;
+      return allIdle ? Math.max(Date.now() + 50, (r.stateAt || 0) + wait) : (r.stateAt || Date.now()) + 15000;
     }
     const t = this.g.timer(st.set);
     return t ? (r.stateAt || Date.now()) + t * 1000 + 2500 : null;
@@ -811,7 +813,13 @@ export class Room extends DurableObject {
         if (!seat && !att.admin) return; const text = clean(d, 160); if (!text) return;
         const msg = { name: seat ? seat.name : att.name + ' (admin)', color: seat ? r.seats.indexOf(seat) : -1, text, at: now };
         r.chat.push(msg); if (r.chat.length > 60) r.chat.shift();
-        await this.save(); this.broadcast('chat', msg); return;
+        await this.save(); this.broadcast('chat', msg);
+        // in ONU, typing "ONU" (or "uno") in the chat counts as saying it
+        if (r.game === 'onu' && seat && r.st && r.st.phase !== 'over' && /\b(onu|uno)\b/i.test(text)) {
+          const i = r.seats.indexOf(seat), res = this.g.apply(r.st, i, { t: 'onu' });
+          if (res.ok) await this.sendState();
+        }
+        return;
       }
       case 'voice': {
         att.voice = !!(d && d.on); att.mic = !!(d && d.mic); att.spk = !!(d && d.spk); ws.serializeAttachment(att);

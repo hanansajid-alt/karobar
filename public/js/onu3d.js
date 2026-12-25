@@ -98,30 +98,77 @@ export function createOnuScene(colors) {
   function count(st, i) { return st.n ? st.n[i] : st.hands[i].length; }
   function handOf(st, i) { return st.hands && st.hands[i] ? st.hands[i] : null; }
 
-  // ---------- the table ----------
+  // ---------- the table: an oval card table with a padded rail and printed felt ----------
+  const TX = 8.1, TZ = 5.7;
+  function feltTexture() {
+    const N = 2048, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d'), c = N / 2;
+    const gr = g.createRadialGradient(c, c, N * .05, c, c, N * .5); gr.addColorStop(0, '#13796d'); gr.addColorStop(.7, '#0b5a51'); gr.addColorStop(1, '#063a35');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    const img = g.getImageData(0, 0, N, N), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * 14; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+    g.putImageData(img, 0, 0);
+    // the playing area: a darker oval with a double gold line
+    g.beginPath(); g.arc(c, c, N * .3, 0, 7); g.fillStyle = 'rgba(0,0,0,.16)'; g.fill();
+    g.strokeStyle = 'rgba(232,190,92,.85)'; g.lineWidth = 5; g.beginPath(); g.arc(c, c, N * .305, 0, 7); g.stroke();
+    g.lineWidth = 2; g.beginPath(); g.arc(c, c, N * .318, 0, 7); g.stroke();
+    // truck-art petals and dots around it
+    g.save(); g.translate(c, c);
+    for (let i = 0; i < 72; i++) { g.rotate(Math.PI * 2 / 72); g.fillStyle = i % 2 ? 'rgba(255,176,32,.5)' : 'rgba(255,46,126,.42)'; g.beginPath(); g.ellipse(0, -N * .345, 7, 20, 0, 0, 7); g.fill(); }
+    for (let i = 0; i < 144; i++) { g.rotate(Math.PI * 2 / 144); g.fillStyle = 'rgba(255,244,220,.35)'; g.beginPath(); g.arc(0, -N * .372, 3.2, 0, 7); g.fill(); }
+    g.restore();
+    // the name printed round the top and bottom of the table
+    g.fillStyle = 'rgba(255,236,190,.32)'; g.font = '800 64px "Baloo 2", "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    [[-Math.PI / 2, 'DESI ADDA'], [Math.PI / 2, 'ONU']].forEach(([mid, word]) => {
+      const R = N * .42, step = .065, start = mid - (word.length - 1) * step / 2 * (mid < 0 ? 1 : -1);
+      [...word].forEach((ch, k) => { const a = start + k * step * (mid < 0 ? 1 : -1); g.save(); g.translate(c + Math.cos(a) * R, c + Math.sin(a) * R); g.rotate(a + (mid < 0 ? Math.PI / 2 : -Math.PI / 2)); g.fillText(ch, 0, 0); g.restore(); });
+    });
+    // spots where the deck and the pile go
+    [[-1.25, -.1], [1.25, -.1]].forEach(([x, z]) => { const px = c + x / TX * N / 2, pz = c + z / TZ * N / 2; g.strokeStyle = 'rgba(255,244,220,.22)'; g.lineWidth = 4; g.setLineDash([14, 10]); g.beginPath(); g.ellipse(px, pz, CW * .62 / TX * N / 2 * 1.6, CHH * .62 / TZ * N / 2 * 1.6, 0, 0, 7); g.stroke(); g.setLineDash([]); });
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  }
+  function ellipsePath(rx, rz, y) { const pts = []; for (let i = 0; i < 160; i++) { const a = i / 160 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * rx, y, Math.sin(a) * rz)); } return new THREE.CatmullRomCurve3(pts, true); }
   function build() {
-    // a darker inner circle of felt under the cards
-    const inner = new THREE.Mesh(new THREE.CircleGeometry(4.2, 64), new THREE.MeshStandardMaterial({ color: '#0d3e3b', roughness: 1 }));
-    inner.rotation.x = -Math.PI / 2; inner.position.y = -.42; inner.receiveShadow = true; stage.scene.add(inner);
-    // a glowing ring that shows the colour to play and turns the way play goes
-    const rg = new THREE.RingGeometry(3.3, 3.55, 96, 1);
-    ring = new THREE.Mesh(rg, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .85, toneMapped: false, side: THREE.DoubleSide }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = -.4; stage.scene.add(ring);
-    const arrows = new THREE.Group();
-    for (let i = 0; i < 6; i++) {
-      const a = new THREE.Mesh(new THREE.ConeGeometry(.2, .5, 3), ring.material); a.rotation.z = -Math.PI / 2;
-      const holder = new THREE.Group(); holder.rotation.y = i * Math.PI / 3; a.position.set(3.42, 0, 0); a.rotation.set(Math.PI / 2, 0, 0); holder.add(a); arrows.add(holder);
-    }
-    arrows.position.y = -.39; stage.scene.add(arrows); ring.userData.arrows = arrows;
-    glow = new THREE.Mesh(new THREE.CircleGeometry(1.9, 48), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .35, depthWrite: false, toneMapped: false }));
+    const felt = new THREE.Mesh(new THREE.CircleGeometry(1, 128), new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: .95 }));
+    felt.rotation.x = -Math.PI / 2; felt.scale.set(TX, TZ, 1); felt.position.y = -.42; felt.receiveShadow = true; stage.scene.add(felt);
+    // a wooden apron under the felt
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, .6, 128), new THREE.MeshPhysicalMaterial({ color: '#3a1a0c', roughness: .35, clearcoat: .8, clearcoatRoughness: .2 }));
+    base.scale.set(TX + 1.05, 1, TZ + 1.05); base.position.y = -.74; base.castShadow = base.receiveShadow = true; stage.scene.add(base);
+    // the padded leather rail and its gold trim
+    const rail = new THREE.Mesh(new THREE.TubeGeometry(ellipsePath(TX + .42, TZ + .42, -.3), 200, .46, 24, true), new THREE.MeshPhysicalMaterial({ color: '#3a0812', roughness: .55, clearcoat: .4, clearcoatRoughness: .35, sheen: .25, sheenColor: new THREE.Color('#c2566e') }));
+    rail.castShadow = rail.receiveShadow = true; stage.scene.add(rail);
+    const gold = new THREE.MeshStandardMaterial({ color: '#e2b34a', metalness: .9, roughness: .22 });
+    const trim = new THREE.Mesh(new THREE.TubeGeometry(ellipsePath(TX - .05, TZ - .05, -.41), 200, .045, 8, true), gold); stage.scene.add(trim);
+    // the colour to play glows softly under the pile
+    const gc = document.createElement('canvas'); gc.width = gc.height = 256; const gg = gc.getContext('2d'), rg = gg.createRadialGradient(128, 128, 10, 128, 128, 128);
+    rg.addColorStop(0, 'rgba(255,255,255,.95)'); rg.addColorStop(.45, 'rgba(255,255,255,.45)'); rg.addColorStop(1, 'rgba(255,255,255,0)'); gg.fillStyle = rg; gg.fillRect(0, 0, 256, 256);
+    const gt = new THREE.CanvasTexture(gc);
+    glow = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 4.6), new THREE.MeshBasicMaterial({ map: gt, color: '#ffffff', transparent: true, opacity: .55, depthWrite: false, toneMapped: false }));
     glow.rotation.x = -Math.PI / 2; glow.position.set(PILE.x, -.405, PILE.z); stage.scene.add(glow);
-    let dir = 1; ring.userData.setDir = d => { dir = d; };
-    stage.addIdle(now => { arrows.rotation.y = -dir * now / 2400; arrows.children.forEach(h => { h.children[0].rotation.z = dir > 0 ? 0 : Math.PI; }); });
+    // two curved arrows show which way play goes; they flip over on a Reverse
+    const amat = new THREE.MeshStandardMaterial({ color: '#ffffff', emissive: '#ffffff', emissiveIntensity: .25, roughness: .35, metalness: .1 });
+    const arrows = new THREE.Group();
+    [0, Math.PI].forEach(off => {
+      const pts = []; for (let i = 0; i <= 30; i++) { const a = off + .45 + i / 30 * (Math.PI - 1.1); pts.push(new THREE.Vector3(Math.cos(a) * 3.55, 0, Math.sin(a) * 2.75)); }
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, .085, 10, false), amat); tube.castShadow = true; arrows.add(tube);
+      const end = pts[pts.length - 1], prev = pts[pts.length - 3], head = new THREE.Mesh(new THREE.ConeGeometry(.24, .55, 20), amat);
+      head.position.copy(end); head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(prev).normalize()); head.castShadow = true; arrows.add(head);
+      const tail = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), amat); tail.position.copy(pts[0]); arrows.add(tail);
+    });
+    arrows.position.y = -.33; stage.scene.add(arrows);
+    let dir = 1;
+    ring = {
+      material: amat,
+      setDir: d => {
+        if (d === dir) return; const from = dir; dir = d;
+        stage.anim(520, k => { const q = ease.inOut(k); arrows.scale.x = from + (d - from) * q; arrows.position.y = -.33 + Math.sin(k * Math.PI) * .6; });
+      },
+      snap: d => { dir = d; arrows.scale.x = d; stage.dirty(); }
+    };
   }
   function paintRing(st) {
     const c = new THREE.Color(HEX[st.color] || '#ffffff');
-    ring.material.color.copy(c); glow.material.color.copy(c);
-    ring.userData.setDir(st.dir || 1); stage.dirty();
+    ring.material.color.copy(c); ring.material.emissive.copy(c); glow.material.color.copy(c);
+    ring.snap(st.dir || 1); stage.dirty();
   }
   function spin(id) { return ((id * 2654435761) % 1000) / 1000 - .5; }
   function layPile(st) {
@@ -159,10 +206,9 @@ export function createOnuScene(colors) {
   // ---------- your hand (on the screen, not the table) ----------
   function makeUi() {
     const box = document.createElement('div'); box.id = 'onuUi'; box.className = 'hide';
-    box.innerHTML = '<div id="onuHand" role="list" aria-label="Your cards"></div><div id="onuBtns"><button id="onuSay" class="hide">ONU!</button><button id="onuCatch" class="hide"></button></div><button id="onuShow" class="hide"></button>';
+    box.innerHTML = '<div id="onuHand" role="list" aria-label="Your cards"></div><div id="onuBtns"><button id="onuCatch" class="hide"></button></div><button id="onuShow" class="hide"></button>';
     document.body.appendChild(box);
-    ui.box = box; ui.hand = box.querySelector('#onuHand'); ui.say = box.querySelector('#onuSay'); ui.catch = box.querySelector('#onuCatch'); ui.show = box.querySelector('#onuShow');
-    ui.say.onclick = () => { const st = st0; if (!st) return; const me = sayer(st); if (me >= 0) S.onAct && S.onAct(me, { t: 'onu' }); };
+    ui.box = box; ui.hand = box.querySelector('#onuHand'); ui.catch = box.querySelector('#onuCatch'); ui.show = box.querySelector('#onuShow');
     ui.catch.onclick = () => { const st = st0; if (!st) return; const me = catcher(st); if (me >= 0) S.onAct && S.onAct(me, { t: 'catch' }); };
     ui.show.onclick = () => { reveal = O.actor(st0); renderHand(); };
     ui.hand.addEventListener('click', e => { const c = e.target.closest('[data-id]'); if (c && !c.dataset.swiped) tryPlay(+c.dataset.id); });
@@ -182,12 +228,6 @@ export function createOnuScene(colors) {
     const a = O.actor(st); return mine.includes(a) && reveal === a ? a : -1;
   }
   function myTurnSeat(st) { const a = O.actor(st); return a >= 0 && mine.includes(a) && !ctx.busy ? a : -1; }
-  function sayer(st) {
-    if (ctx.busy) return -1;
-    const u = mine.find(i => st.uncalled === i); if (u !== undefined) return u;
-    const a = myTurnSeat(st); if (a < 0) return -1;
-    const h = handOf(st, a); return h && h.length === 2 && !(st.called && st.called[a]) && h.some(id => O.playable(st, a, id)) ? a : -1;
-  }
   function catcher(st) { if (ctx.busy || st.uncalled < 0 || st.phase === 'over') return -1; const m = mine.find(i => i !== st.uncalled && !st.pl[i].out); return m === undefined ? -1 : m; }
   function sorted(h) { const order = { r: 0, y: 1, g: 2, b: 3, k: 4 }, vo = v => /^\d$/.test(v) ? +v : { S: 10, R: 11, D: 12, W: 13, W4: 14 }[v]; return h.slice().sort((a, b) => order[CARD[a].c] - order[CARD[b].c] || vo(CARD[a].v) - vo(CARD[b].v) || a - b); }
   function renderHand() {
@@ -204,9 +244,8 @@ export function createOnuScene(colors) {
       ui.hand.style.setProperty('--n', list.length);
       ui.hand.innerHTML = list.map(id => `<button class="oc${a === v ? (canPlay(id) ? ' ok' : ' no') : ''}${st.phase === 'drawn' && st.drawn === id && a === v ? ' new' : ''}" data-id="${id}" role="listitem" aria-label="${O.cardName(id)}${canPlay(id) ? ', can play' : ''}"><img src="${cardUrl(id)}" alt="" draggable="false"></button>`).join('');
     }
-    const s = sayer(st); ui.say.classList.toggle('hide', s < 0);
     const c = catcher(st); ui.catch.classList.toggle('hide', c < 0);
-    if (c >= 0) ui.catch.textContent = 'Catch ' + st.pl[st.uncalled].n + '!';
+    if (c >= 0) ui.catch.innerHTML = 'Catch ' + window.K.Adda.esc(st.pl[st.uncalled].n) + '!<small>if they didn\u2019t say ONU</small>';
   }
   function tryPlay(id) {
     const st = st0, a = myTurnSeat(st); if (a < 0 || !st) return;
@@ -255,7 +294,7 @@ export function createOnuScene(colors) {
     clearTimeout(spotT); spotT = setTimeout(() => ui.spot.classList.remove('on'), 1300);
   }
   S.init = container => {
-    stage = createStage(container, { size: 15, skyTop: '#204a5e', skyMid: '#102536', rim: '#ffd27a', felt: '#0f5a55', lamp: 40, el: a => a < 0.8 ? 1.2 : 1.02 });
+    stage = createStage(container, { size: 15.5, skyTop: '#3a2448', skyMid: '#160f22', rim: '#ffd27a', felt: '#0f5a55', lamp: 46, noMat: true, el: a => a < 0.8 ? 1.2 : 1.02 });
     build(); makeUi();
     // redraw the cards once the nice font has loaded
     if (document.fonts && document.fonts.load) document.fonts.load('800 100px "Baloo 2"').then(() => { Object.keys(faceCache).forEach(k => delete faceCache[k]); Object.keys(urlCache).forEach(k => delete urlCache[k]); Object.values(texCache).forEach(t => t.dispose()); texCache = {}; backCv = null; backTex = null; if (st0) { layout(st0); renderHand(); } }).catch(() => { });
@@ -266,7 +305,7 @@ export function createOnuScene(colors) {
   S.setFollow = v => stage.setFollow(v);
   S.follow = () => stage.follow;
   S.turn = p => { if (mine.length > 1 && reveal !== p) { reveal = -1; renderHand(); } };
-  S.hud = (st, c) => { st0 = st; ctx = c; mine = c.mine || mine; if (!c.busy) renderHand(); else { ui.say && ui.say.classList.add('hide'); ui.catch && ui.catch.classList.add('hide'); } };
+  S.hud = (st, c) => { st0 = st; ctx = c; mine = c.mine || mine; if (!c.busy) renderHand(); else { ui.catch && ui.catch.classList.add('hide'); } };
   S.fast = () => { };
   S.play = async (e, st, fx) => {
     const sd = fx.sound;
@@ -296,8 +335,8 @@ export function createOnuScene(colors) {
       spotlight(st, e);
       stage.overviewSoon(1100);
       pileMeshes.push(m); if (pileMeshes.length > 5) drop(pileMeshes.shift());
-      if (CARD[id].c === 'k') { ring.material.color.set(HEX[e.color]); glow.material.color.set(HEX[e.color]); fx.banner(O.CNAME[e.color].replace(/^./, x => x.toUpperCase()) + '!', 900); stage.sparkle(PILE.clone().setY(-.3), HEX[e.color]); await wait(350); }
-      else { ring.material.color.set(HEX[CARD[id].c]); glow.material.color.set(HEX[CARD[id].c]); }
+      if (CARD[id].c === 'k') { ring.material.color.set(HEX[e.color]); ring.material.emissive.set(HEX[e.color]); glow.material.color.set(HEX[e.color]); fx.banner(O.CNAME[e.color].replace(/^./, x => x.toUpperCase()) + '!', 900); stage.sparkle(PILE.clone().setY(-.3), HEX[e.color]); await wait(350); }
+      else { ring.material.color.set(HEX[CARD[id].c]); ring.material.emissive.set(HEX[CARD[id].c]); glow.material.color.set(HEX[CARD[id].c]); }
       stage.dirty();
       return;
     }
@@ -314,7 +353,7 @@ export function createOnuScene(colors) {
       return;
     }
     if (e.k === 'skip') { fx.banner(st.pl[e.p] ? st.pl[e.p].n + ' is skipped!' : 'Skip!', 1000); await wait(400); return; }
-    if (e.k === 'reverse') { ring.userData.setDir(e.dir); fx.banner('Reverse!', 900); await wait(400); return; }
+    if (e.k === 'reverse') { ring.setDir(e.dir); fx.banner('Reverse!', 900); await wait(400); return; }
     if (e.k === 'stack') { fx.banner('+' + e.n + '!', 900); await wait(300); return; }
     if (e.k === 'onu') { sd.shout && sd.shout(); fx.banner(st.pl[e.p].n + ': ONU!', 1300); await wait(500); return; }
     if (e.k === 'catch') { sd.capture && sd.capture(); fx.banner('Caught! ' + st.pl[e.who].n + ' draws 2', 1300); await wait(500); return; }

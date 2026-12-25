@@ -125,8 +125,11 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* ---------- Carrom: striker slider ---------- */
-#crSlide{position:fixed;z-index:4;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);width:min(440px,calc(100% - 20px));display:flex;align-items:center;gap:12px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:999px;padding:6px 16px}
+#crSlide{position:fixed;z-index:4;left:50%;top:calc(env(safe-area-inset-top,0px) + 64px);transform:translateX(-50%);width:min(520px,calc(100% - 20px));display:flex;align-items:center;gap:10px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:999px;padding:6px 16px}
 #crSlide label{font-weight:800;font-size:14px}
+#crSlide .nb{min-height:36px;min-width:36px;padding:0;border-radius:50%;font-size:22px;line-height:1;background:rgba(255,244,220,.12);color:var(--ivory);border:1px solid var(--line);touch-action:none}
+#crSlide .nb:active{background:var(--gold);color:var(--night)}
+#crPow{min-width:84px;text-align:right;font-weight:800;font-size:14px;font-variant-numeric:tabular-nums}
 #crSlide input{flex:1;min-height:32px;padding:0;background:transparent;accent-color:var(--gold)}
 
 /* ---------- ONU: your hand, the ONU and Catch buttons, pickers ---------- */
@@ -146,7 +149,9 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 #onuBtns{pointer-events:auto;display:flex;gap:10px;margin-top:8px}
 #onuSay{min-height:64px;min-width:64px;padding:0 22px;border-radius:999px;font:800 26px "Baloo 2";background:var(--pink);color:#fff;box-shadow:0 6px 0 #9d1048,0 0 30px rgba(255,46,126,.55);animation:onuPulse 1.2s ease-in-out infinite}
 @keyframes onuPulse{50%{box-shadow:0 6px 0 #9d1048,0 0 50px rgba(255,46,126,.9);transform:scale(1.06)}}
-#onuCatch{min-height:52px;border-radius:999px;font-size:18px;background:var(--gold);box-shadow:0 5px 0 #a3821a}
+#onuCatch{min-height:56px;border-radius:999px;font:800 20px "Baloo 2";background:linear-gradient(180deg,#ffd75a,#f3b51f);color:var(--night);box-shadow:0 5px 0 #a3821a,0 0 24px rgba(243,204,47,.45);flex-direction:column;gap:0;line-height:1.05;padding:6px 24px;animation:catchIn .35s cubic-bezier(.2,1.5,.4,1)}
+#onuCatch small{font:700 12px "Nunito Sans";opacity:.75}
+@keyframes catchIn{from{transform:scale(.4)}}
 #onuShow{pointer-events:auto;min-height:56px;font-size:18px;margin-bottom:20px}
 #onuPick{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:rgba(6,8,24,.55)}
 #onuPick .pk{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;width:min(380px,calc(100% - 24px));display:flex;flex-direction:column;gap:12px}

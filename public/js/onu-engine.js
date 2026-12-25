@@ -112,7 +112,7 @@
     }
     if (a.t === 'onu') {
       if (st.uncalled === p) { st.uncalled = -1; st.called[p] = true; ev(st, { k: 'onu', p: p, text: pl.n + ': ONU!' }); return { ok: true }; }
-      if (p !== actor(st) || st.hands[p].length !== 2) return { ok: false, err: 'Say ONU when you have two cards and are about to play one.' };
+      if (p !== actor(st) || st.hands[p].length !== 2) return { ok: false, err: 'Say ONU when you are down to your last card.' };
       if (st.called[p]) return { ok: true };
       st.called[p] = true; ev(st, { k: 'onu', p: p, text: pl.n + ': ONU!' }); return { ok: true };
     }
@@ -211,7 +211,8 @@
   function bot(st) {
     var p = actor(st); if (p < 0) return null;
     // catch a player who forgot to say ONU (most of the time)
-    if (st.uncalled >= 0 && st.uncalled !== p && st.botTried !== st.eid) { st.botTried = st.eid; if (rnd(st) < 0.75) return { t: 'catch' }; }
+    // computer players can't hear the mic, so they only catch other computer players
+    if (st.uncalled >= 0 && st.uncalled !== p && st.pl[st.uncalled].bot && st.botTried !== st.eid) { st.botTried = st.eid; if (rnd(st) < 0.75) return { t: 'catch' }; }
     var hand = st.hands[p], options = hand.filter(function (id) { return playable(st, p, id); });
     if (!options.length) return st.phase === 'drawn' ? { t: 'pass' } : { t: 'draw' };
     var nxt = nextFrom(st, p, 1), danger = st.hands[nxt].length <= 2;

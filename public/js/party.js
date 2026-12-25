@@ -368,7 +368,7 @@ export function startParty(game) {
     if (P.mode !== 'local' || !P.st || P.st.phase === 'over') return;
     const a = E.actor(P.st); if (a < 0 || !P.st.pl[a].bot) return;
     clearTimeout(P.botT);
-    P.botT = setTimeout(() => { if (P.mode !== 'local' || P.busy) return; const act = E.bot(P.st); if (act) { E.apply(P.st, a, act); ingest(P.st); } }, 450);
+    P.botT = setTimeout(() => { if (P.mode !== 'local' || P.busy) return; const act = E.bot(P.st); if (act) { E.apply(P.st, a, act); ingest(P.st); } }, P.st.uncalled >= 0 && !P.st.pl[P.st.uncalled].bot ? 3500 : 450);
   }
   function dispatch(seat, a) {
     if (P.busy || P.waiting) return;

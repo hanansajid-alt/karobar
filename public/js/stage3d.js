@@ -40,7 +40,7 @@ export function createStage(container, opts) {
   const table = new THREE.Mesh(new THREE.CylinderGeometry(26, 26, 1, 96), new THREE.MeshPhysicalMaterial({ map: woodTexture(renderer, '#4a2414', '#2a1209', 3), roughness: .5, clearcoat: .35, clearcoatRoughness: .4 }));
   table.position.y = -1.0; table.receiveShadow = !low; scene.add(table);
   const mat = new THREE.Mesh(new RoundedBoxGeometry((opts.size || 16) + 1.6, 0.08, (opts.size || 16) + 1.6, 3, 0.6), new THREE.MeshStandardMaterial({ map: feltTexture(renderer, opts.felt || '#1d2a5c'), roughness: 1 }));
-  mat.position.y = -0.47; mat.receiveShadow = !low; scene.add(mat);
+  mat.position.y = -0.47; mat.receiveShadow = !low; if (!opts.noMat) scene.add(mat);
   const cam = new THREE.PerspectiveCamera(36, 1, 0.5, 200);
   const view = { az: 0, el: 1.0, dist: 30, tx: 0, ty: 0, tz: 0, size: opts.size || 16, goal: null, user: 1, fz: 1 };
   function fitDist() {

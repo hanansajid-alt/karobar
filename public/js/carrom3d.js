@@ -2,6 +2,7 @@
    Your turn: slide the striker along your line, then pull back from it and let go. Everyone sees the aim live.
    Shots are replayed with the same physics the server used, so every screen shows the same shot. */
 import { THREE, createStage, canvasTex, ease, woodTexture } from './stage3d.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
 const C = window.K.Carrom;
 const KS = 0.2;                       // world units per centimetre
@@ -28,6 +29,13 @@ export function createCarromScene(colors) {
     g.globalAlpha = 1;
     const ink = '#1d1410', red = '#b3122a';
     g.lineCap = 'round';
+    // a thin double border just inside the frame, with little corner flourishes
+    g.strokeStyle = ink; g.lineWidth = px * .2; g.globalAlpha = .7;
+    [35.6, 35.0].forEach(b => { g.strokeRect(X(-b), Y(b), 2 * b * px, 2 * b * px); });
+    g.globalAlpha = 1;
+    // the maker's mark between each player's line and the frame
+    g.fillStyle = 'rgba(70,35,15,.5)'; g.font = '800 ' + Math.round(px * 1.9) + 'px "Baloo 2", "Arial Black", sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    for (let k = 0; k < 4; k++) { g.save(); g.translate(N / 2, N / 2); g.rotate(-k * Math.PI / 2); g.fillText(k % 2 ? '\u2726  CARROM  \u2726' : 'DESI ADDA', 0, 32.2 * px); g.restore(); }
     // the four lines you shoot from: two lines with a red circle at each end
     C.SIDES.forEach((sd, k) => {
       g.save(); g.translate(N / 2, N / 2); g.rotate(-k * Math.PI / 2);
@@ -59,6 +67,11 @@ export function createCarromScene(colors) {
       g.beginPath(); g.moveTo(0, -7.4 * px); g.lineTo(1.05 * px, -2.2 * px); g.lineTo(-1.05 * px, -2.2 * px); g.closePath(); g.fill();
     }
     g.globalAlpha = 1; g.restore();
+    // a ring of dots and a second, smaller star in gold
+    g.save(); g.translate(N / 2, N / 2);
+    for (let i = 0; i < 48; i++) { g.rotate(Math.PI / 24); g.fillStyle = i % 2 ? red : ink; g.beginPath(); g.arc(0, -9.4 * px, px * .22, 0, 7); g.fill(); }
+    for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.fillStyle = '#c99a2e'; g.beginPath(); g.moveTo(0, -4.6 * px); g.lineTo(.7 * px, -1.6 * px); g.lineTo(-.7 * px, -1.6 * px); g.closePath(); g.fill(); }
+    g.restore();
     g.beginPath(); g.arc(N / 2, N / 2, C.RC * 1.1 * px, 0, 7); g.fillStyle = red; g.fill(); g.strokeStyle = ink; g.lineWidth = px * .15; g.stroke();
     // pockets: deep holes with a gold edge
     C.POCKETS.forEach(([pxx, pyy]) => {
@@ -95,13 +108,17 @@ export function createCarromScene(colors) {
     const base = new THREE.Mesh(new THREE.BoxGeometry(B, .3, B), [0, 0, 0, 0, 0, 0].map((x, i) => i === 2 ? new THREE.MeshPhysicalMaterial({ map: boardTexture(), roughness: .5, clearcoat: .45, clearcoatRoughness: .35, envMapIntensity: .5 }) : new THREE.MeshStandardMaterial({ color: '#7a4a22' })));
     base.position.y = TOP - .15; base.receiveShadow = true; stage.scene.add(base);
     // the frame: dark lacquered wood, a little higher than the coins
-    const wood = new THREE.MeshPhysicalMaterial({ map: woodTexture(stage.renderer, '#3b1a0c', '#170803', 1), roughness: .42, clearcoat: .55, clearcoatRoughness: .3, envMapIntensity: .5 });
-    const L = B + FW * 2;
-    [[0, -(B / 2 + FW / 2), L, FW], [0, B / 2 + FW / 2, L, FW], [-(B / 2 + FW / 2), 0, FW, B], [B / 2 + FW / 2, 0, FW, B]].forEach(([x, z, a, b]) => {
-      const f = new THREE.Mesh(new THREE.BoxGeometry(a, FH + .3, b), wood); f.position.set(x, TOP + FH / 2 - .15, z); f.castShadow = f.receiveShadow = true; stage.scene.add(f);
+    const wood = new THREE.MeshPhysicalMaterial({ map: woodTexture(stage.renderer, '#2e140a', '#0e0402', 1), roughness: .38, clearcoat: .6, clearcoatRoughness: .25, envMapIntensity: .5 });
+    const L = B + FW * 2, gold = new THREE.MeshStandardMaterial({ color: '#d9a740', metalness: .9, roughness: .25 });
+    [[0, -(B / 2 + FW / 2), L, FW], [0, B / 2 + FW / 2, L, FW], [-(B / 2 + FW / 2), 0, FW, B + FW * 2 - .02], [B / 2 + FW / 2, 0, FW, B + FW * 2 - .02]].forEach(([x, z, a, b], i) => {
+      const f = new THREE.Mesh(new RoundedBoxGeometry(a, FH + .3, b, 3, .16), wood); f.position.set(x, TOP + FH / 2 - .15, z); f.castShadow = f.receiveShadow = true; stage.scene.add(f);
+      // a gold line along the top of each side
+      const inl = new THREE.Mesh(new THREE.BoxGeometry(i < 2 ? a - FW * 1.2 : .05, .012, i < 2 ? .05 : b - FW * 1.2), gold); inl.position.set(x, TOP + FH + .006, z); stage.scene.add(inl);
     });
+    // brass rings round the pockets
+    C.POCKETS.forEach(([x, y]) => { const p = W(x, y); const r = new THREE.Mesh(new THREE.TorusGeometry(C.PR * KS + .02, .045, 10, 40), gold); r.rotation.x = -Math.PI / 2; r.position.set(p.x, TOP + .01, p.z); stage.scene.add(r); });
     // brass corner caps and a thin inlay line on the frame
-    const brass = new THREE.MeshStandardMaterial({ color: '#d9a740', metalness: .9, roughness: .25 });
+    const brass = gold;
     [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(FW * .32, FW * .36, .06, 32), brass); m.position.set(a * (B / 2 + FW / 2), TOP + FH + .03, b * (B / 2 + FW / 2)); stage.scene.add(m); });
     // the pockets go down into the board
     C.POCKETS.forEach(([x, y]) => {
@@ -145,8 +162,12 @@ export function createCarromScene(colors) {
   function makeGuide() {
     const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .9, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
     const g = new THREE.Mesh(new THREE.BufferGeometry(), mat); g.renderOrder = 5; g.visible = false; stage.scene.add(g);
-    const pm = new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: .85, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
-    const pw = new THREE.Mesh(new THREE.RingGeometry(1, 1.18, 64, 1, 0, Math.PI * 2), pm); pw.rotation.x = -Math.PI / 2; pw.renderOrder = 6; pw.visible = false; stage.scene.add(pw);
+    // the pull-back band: stretches behind the striker like a catapult, green to red
+    const pm = new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: .9, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+    const pw = new THREE.Group(); pw.visible = false; pw.renderOrder = 6; stage.scene.add(pw);
+    const band = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), pm); band.rotation.x = -Math.PI / 2; band.renderOrder = 6; pw.add(band);
+    const knob = new THREE.Mesh(new THREE.CircleGeometry(.16, 28), pm); knob.rotation.x = -Math.PI / 2; knob.renderOrder = 7; pw.add(knob);
+    pw.userData = { band, knob };
     const gh = new THREE.Mesh(new THREE.RingGeometry(C.RS * KS * .9, C.RS * KS, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .6, depthTest: false, toneMapped: false })); gh.rotation.x = -Math.PI / 2; gh.renderOrder = 5; gh.visible = false; stage.scene.add(gh);
     return { line: g, power: pw, ghost: gh };
   }
@@ -225,13 +246,16 @@ export function createCarromScene(colors) {
       const l = new THREE.Mesh(ribbonGeo([W(tr.after[0], tr.after[1]).setY(TOP + CH + .03), W(tr.after[2], tr.after[3]).setY(TOP + CH + .03)], .07, .5, .001), new THREE.MeshBasicMaterial({ color: '#ffd36b', transparent: true, opacity: faint ? .45 : .85, depthTest: false, toneMapped: false, side: THREE.DoubleSide }));
       l.renderOrder = 5; stage.scene.add(l); S._after = l;
     }
-    // the power ring around the striker grows and goes from green to red
-    const w = W(s[0], s[1]); const r = (C.RS + 1 + p * 7) * KS;
-    guide.power.position.set(w.x, TOP + SHH + .03, w.z); guide.power.scale.set(r, r, r); guide.power.visible = p > 0.02;
-    guide.power.material.color.setHSL(.33 - p * .33, .9, .55); guide.power.material.opacity = faint ? .45 : .85;
+    // the pull-back band behind the striker: longer and redder the harder the shot
+    const w = W(s[0], s[1]), len = (C.RS * .6 + p * 9) * KS, ang = Math.atan2(-dy, -dx);
+    const P = guide.power, bd = P.userData.band, kn = P.userData.knob;
+    P.position.set(w.x, TOP + SHH + .03, w.z); P.rotation.y = ang; P.visible = p > 0.02;
+    bd.scale.set(len, .05 + p * .1, 1); bd.position.set(len / 2, 0, 0); kn.position.set(len, 0, 0);
+    bd.material.color.setHSL(.33 - p * .33, .9, .55); bd.material.opacity = faint ? .45 : .9;
+    if (S.onPower) S.onPower(faint ? -1 : p);
     stage.dirty();
   }
-  function hideAim() { guide.line.visible = guide.power.visible = guide.ghost.visible = false; if (S._after) { stage.scene.remove(S._after); S._after = null; } stage.dirty(); }
+  function hideAim() { if (S.onPower) S.onPower(-1); guide.line.visible = guide.power.visible = guide.ghost.visible = false; if (S._after) { stage.scene.remove(S._after); S._after = null; } stage.dirty(); }
 
   // board point under the finger
   const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TOP + SHH / 2)), hitP = new THREE.Vector3();
@@ -292,15 +316,26 @@ export function createCarromScene(colors) {
   // a slider for moving the striker exactly (handy on small phones)
   function makeSlider() {
     const box = document.createElement('div'); box.id = 'crSlide'; box.className = 'hide';
-    box.innerHTML = '<label for="crX">Striker</label><input id="crX" type="range" min="-22" max="22" step="0.1" value="0">';
+    box.innerHTML = '<button class="nb" data-n="-1" aria-label="Striker left">\u2039</button><label for="crX">Striker</label><input id="crX" type="range" min="-22" max="22" step="0.1" value="0"><button class="nb" data-n="1" aria-label="Striker right">\u203a</button><span id="crPow" aria-live="polite"></span>';
     document.body.appendChild(box);
     slider = box.querySelector('input');
-    slider.addEventListener('input', () => {
-      const me = myTurn(); if (me < 0) return; const side = st0.pl[me].side, x = +slider.value;
+    const moveTo = x => {
+      const me = myTurn(); if (me < 0) return false; const side = st0.pl[me].side;
       if (!input || input.seat !== me) input = { seat: me, x: 0 };
-      if (!C.placeOk(st0, side, x)) return;
-      input.x = x; setStriker(side, x); S.onLive && S.onLive({ x, a: 0, p: 0, on: false });
+      x = Math.max(-C.BX, Math.min(C.BX, Math.round(x * 10) / 10));
+      if (!C.placeOk(st0, side, x)) return false;
+      input.x = x; slider.value = x; setStriker(side, x); S.onLive && S.onLive({ x, a: 0, p: 0, on: false }); return true;
+    };
+    slider.addEventListener('input', () => moveTo(+slider.value));
+    // the arrows nudge the striker a little (hold to keep moving); they jump over coins
+    let hold = 0;
+    box.querySelectorAll('.nb').forEach(b => {
+      const step = () => { const dir = +b.dataset.n; let x = input ? input.x : 0; for (let k = 0; k < 40; k++) { x += dir * .5; if (x < -C.BX || x > C.BX || moveTo(x)) break; } };
+      b.addEventListener('pointerdown', e => { e.preventDefault(); step(); clearInterval(hold); hold = setInterval(step, 90); });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(t => b.addEventListener(t, () => clearInterval(hold)));
     });
+    const pow = box.querySelector('#crPow');
+    S.onPower = p => { pow.textContent = p < 0 ? '' : 'Power ' + Math.round(p * 100) + '%'; pow.style.color = p < 0 ? '' : 'hsl(' + Math.round(120 - p * 120) + ',90%,60%)'; };
     return box;
   }
 
