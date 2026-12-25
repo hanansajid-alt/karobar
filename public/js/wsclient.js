@@ -49,7 +49,14 @@
     window.addEventListener('online', revive);
   }
   KS.prototype.on = function (e, f) { (this.h[e] = this.h[e] || []).push(f); };
-  KS.prototype._fire = function (e, d) { (this.h[e] || []).forEach(function (f) { try { f(d); } catch (x) { console.error(x); } }); };
+  // party rooms: the host picked another game, so go to that game's page with the same room code (keeping mic and speaker as they were)
+  function follow(d) {
+    var here = window.DA_GAME; if (!here || !d || !d.game || d.game === here || !d.code) return false;
+    try { var V = window.K && window.K.Voice; sessionStorage.setItem('da-voice', JSON.stringify({ mic: !!(V && V.mic), spk: !!(V && V.spk) })); sessionStorage.setItem('kb-room', d.code); } catch (x) { }
+    location.replace('/' + d.game + '#' + d.code); return true;
+  }
+  KS.prototype._fire = function (e, d) {
+    if (e === 'lobby' && follow(d)) return; (this.h[e] || []).forEach(function (f) { try { f(d); } catch (x) { console.error(x); } }); };
   KS.prototype.emit = function (e, d, cb) {
     var s = this;
     if (e === 'hello') { s.pid = d.pid; if (cb) cb({ ok: true }); return; }

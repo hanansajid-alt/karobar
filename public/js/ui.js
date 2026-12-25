@@ -20,6 +20,7 @@
   var prefs = { fast: false, low: false };
   try { prefs.fast = localStorage.getItem('kb-fast') === '1'; prefs.low = localStorage.getItem('kb-low') === '1'; } catch (e) { }
 
+  window.DA_GAME = 'tycoon';
   var G = {
     mode: null, st: null, sock: null, room: null, roomCode: null, queue: [], animating: false, lastEv: 0, view: null,
     waiting: false, botTimer: null, shownTrade: 0, shownWin: false, tab: 'online', away: []
@@ -243,6 +244,15 @@
     $('oSet').textContent = host ? 'You are the host: choose the rules below, then start.' : 'Game: ' + settingsText(r.settings) + '. Waiting for the host to start\u2026';
     if (host && !G.settingsLoaded) { G.settingsLoaded = true; applySettingsToForm(r.settings); }
     if (r.started && G.st && G.st.phase === 'over' && !host) $('oSet').textContent = 'Waiting for the host to start a new game\u2026';
+    // party room: the host can move everyone to another game
+    var pb = $('partyBox'); pb.classList.toggle('hide', !r.party);
+    if (r.party) {
+      var boss = host || (G.user && G.user.admin), games = [['ludo', 'Ludo'], ['carrom', 'Carrom'], ['onu', 'ONU'], ['snakes', 'Saanp Seedhi'], ['tycoon', 'Desi Tycoon']];
+      pb.innerHTML = '<b>Party room: pick the game</b><div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' + games.map(function (g) { return '<button type="button" class="' + (g[0] === r.game ? '' : 'ghost') + '" data-pg="' + g[0] + '"' + (!boss || r.playing ? ' disabled' : '') + ' style="min-height:38px;font-size:14px">' + esc(g[1]) + '</button>'; }).join('') + '</div>' +
+        (r.playing ? '<p class="note">A game is on. ' + (boss ? '<button type="button" class="ghost" id="endForAll" style="min-height:34px;font-size:13px">End it for everyone</button>' : 'You can pick a new one when it ends.') + '</p>' : boss ? '' : '<p class="note">The host picks the game. Everyone moves together.</p>');
+      pb.querySelectorAll('[data-pg]').forEach(function (b) { b.onclick = function () { if (b.dataset.pg !== r.game) G.sock.emit('switch', { game: b.dataset.pg }, function (x) { if (x && !x.ok) lobErr(x.err); }); }; });
+      var ef = $('endForAll'); if (ef) ef.onclick = function () { if (confirm('End this game for everyone?')) G.sock.emit('endgame', {}, function () { }); };
+    }
     lobbyButtons();
   }
   function applySettingsToForm(s) {

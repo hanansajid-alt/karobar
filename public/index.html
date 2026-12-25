@@ -124,6 +124,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 }
 @media(max-width:520px){.me b{display:none}.me button{padding:0 9px;font-size:13px}.jhalar{margin:0 12px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+.join.party{display:block}.join.party p{margin:6px 0 12px;opacity:.85;font-weight:600}.join.party .btn{display:inline-flex}
 </style>
 </head>
 <body>
@@ -220,6 +221,11 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
     </a>
   </div>
 
+  <div class="join party">
+    <h3>Playing a few games together?</h3>
+    <p>Make a party room: one code for your whole group. The host switches between Ludo, Carrom, ONU, Saanp Seedhi and Desi Tycoon, and everyone moves together with mic and speaker on.</p>
+    <a class="btn" href="/ludo?party=1">Create a party room</a>
+  </div>
   <form class="join" id="joinForm">
     <h3>Got a room code from a friend?</h3>
     <input id="code" maxlength="5" placeholder="CODE" autocomplete="off" aria-label="Room code">

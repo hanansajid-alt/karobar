@@ -21,6 +21,7 @@ const SESSION_DAYS = 90;
 // moments in the games that can play the admin's own sound clip
 const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_caught', 'onu_plus', 'onu_skip', 'onu_wild', 'onu_catch'];
 const SOUND_MAX = 1500000;
+const PARTY_MAX = 8; // a party room holds up to 8 people; each game takes as many as it allows
 // settings the admin can change from the Admin panel (stored in the Accounts object)
 const SITE_DEFAULTS = { soundPack: true, tagline: '', games: { ludo: true, snakes: true, tycoon: true, carrom: true, onu: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
 function cleanSite(x, old) {
@@ -464,7 +465,7 @@ export class Room extends DurableObject {
   broadcast(e, d) { const msg = JSON.stringify({ e, d }); for (const ws of this.sockets()) { const a = ws.deserializeAttachment() || {}; if (a.joined) try { ws.send(msg); } catch (x) { } } }
   lobbyView() {
     const r = this.room;
-    return { code: r.code, game: r.game || 'tycoon', host: r.host, started: !!r.st, settings: r.settings, seats: r.seats.map(s => ({ pid: s.pid, name: s.name, token: s.token, bot: s.bot, pic: s.pic || '', online: this.online(s) })) };
+    return { code: r.code, game: r.game || 'tycoon', party: !!r.party, playing: !!(r.st && r.st.phase !== 'over'), inGame: r.st ? r.st.pl.map(p => p.cid) : [], host: r.host, started: !!r.st, settings: r.settings, seats: r.seats.map(s => ({ pid: s.pid, name: s.name, token: s.token, bot: s.bot, pic: s.pic || '', online: this.online(s) })) };
   }
   sendLobby() { this.broadcast('lobby', this.lobbyView()); }
   voiceList() {
@@ -720,7 +721,7 @@ export class Room extends DurableObject {
         const site = await this.site();
         if (!att.admin && site.pause.on) return fail(site.pause.text || 'Desi Adda is paused for a little while. Please try again later.');
         if (!att.admin && site.games[game] === false) return fail(GAMES[game].title + ' is switched off right now.');
-        r = this.room = { code: att.code, game, host: pid, seats: [], settings: GAMES[game].settings(d && d.settings), st: null, gid: 0, chat: [], lastActivity: now, forced: {} };
+        r = this.room = { code: att.code, game, host: pid, seats: [], settings: GAMES[game].settings(d && d.settings), st: null, gid: 0, chat: [], lastActivity: now, forced: {}, party: !!(d && d.party) };
         const want = d && typeof d.token === 'number' && d.token >= 0 ? d.token | 0 : 0;
         r.seats.push({ pid, name: att.name, pic: att.pic, token: Math.min(want, GAMES[game].tokens - 1), bot: false, lastSeen: now, idle: 0 });
         att.joined = true; ws.serializeAttachment(att);
@@ -742,14 +743,16 @@ export class Room extends DurableObject {
           if (r.st) { this.send(ws, 'chatlog', r.chat.slice(-30)); this.send(ws, 'state', { st: this.stateFor(att), away: this.away(), awayLeft: this.awayLeft(), gid: r.gid, pics: r.seats.map(s => s.pic || '') }); }
           return;
         }
-        if (!seat && r.st && r.st.phase !== 'over') return fail('That game has already started.');
+        if (!seat && r.st && r.st.phase !== 'over' && !r.party) return fail('That game has already started.');
         if (!seat) {
-          if (r.seats.length >= this.g.max) return fail('That room is full (' + this.g.max + ' players).');
+          const cap = r.party ? PARTY_MAX : this.g.max;
+          if (r.seats.length >= cap) return fail('That room is full (' + cap + ' people).');
           seat = { pid, name: att.name, pic: att.pic, token: this.freeToken((d && d.token) | 0), bot: false, lastSeen: now, idle: 0 };
           r.seats.push(seat);
           this.register();
         }
-        if (seat.left && r.st && r.st.phase !== 'over') return fail('You left this game.');
+        if (seat.left && r.st && r.st.phase !== 'over' && !r.party) return fail('You left this game.');
+        if (seat.left && r.party) seat.left = false; // back in the party room; you watch until the next game
         seat.lastSeen = now; seat.pic = att.pic || seat.pic;
         const wasEmpty = !this.humansOnline();
         att.joined = true; ws.serializeAttachment(att);
@@ -793,6 +796,7 @@ export class Room extends DurableObject {
         if (m.e === 'start' && r.st && r.st.phase !== 'over') return fail('Already playing.');
         if (m.e === 'rematch') { if (!r.st || r.st.phase !== 'over') return fail('Not now.'); r.seats = r.seats.filter(s => this.online(s) && !s.left); }
         if (r.seats.length < 2) return fail('You need at least 2 players. Add a bot or wait for a friend.');
+        if (r.seats.length > this.g.max) return fail(this.g.title + ' is for up to ' + this.g.max + ' players and there are ' + r.seats.length + ' here. Remove someone, or pick another game.');
         if (d && d.settings) r.settings = this.g.settings(d.settings);
         const players = r.seats.map((s, i) => ({ name: s.name, token: s.token, color: i, bot: s.bot, cid: s.pid }));
         const set = Object.assign({}, r.settings);
@@ -815,6 +819,44 @@ export class Room extends DurableObject {
         const res = this.g.apply(r.st, i, a);
         if (!res.ok) return fail(res.err);
         ok(); await this.sendState(); return;
+      }
+      case 'switch': {
+        // party room: the host picks the next game; everyone moves with the same code
+        if (!r.party) return fail('Only party rooms can switch games.');
+        if (!(isHost() || att.admin)) return fail('Only the host can pick the game.');
+        if (r.st && r.st.phase !== 'over') return fail('Finish or end this game first.');
+        const game = d && GAMES[d.game] ? d.game : null; if (!game) return fail('Unknown game.');
+        if (game === r.game) return ok();
+        const site = await this.site();
+        if (!att.admin && site.games[game] === false) return fail(GAMES[game].title + ' is switched off right now.');
+        // people who have gone stay out of the next game
+        r.seats = r.seats.filter(s => s.pid === r.host || (!s.left && this.online(s)));
+        const people = r.seats.length, max = GAMES[game].max;
+        if (people > max) return fail(GAMES[game].title + ' is for up to ' + max + ' players and there are ' + people + ' here. Remove someone first.');
+        r.game = game; r.st = null; r.forced = {}; r.lucky = {};
+        r.settings = GAMES[game].settings(site.defaults && site.defaults[game]);
+        r.seats.forEach(s => { s.token = -1; s.offSince = 0; s.left = false; });
+        r.seats.forEach(s => { s.token = this.freeToken(-1); });
+        await this.save(); ok();
+        this.broadcast('notice', { text: (seat ? seat.name : att.name) + ' picked ' + GAMES[game].title + '.' });
+        this.sendLobby(); this.register();
+        for (const s of r.seats) if (!s.bot) { try { await this.acc().clearActive(s.pid, r.code); } catch (e) { } }
+        return;
+      }
+      case 'endgame': {
+        // party room: the host can stop the game for everyone, to pick another one
+        if (!r.party || !(isHost() || att.admin)) return fail('Only the host of a party room can do that.');
+        if (!r.st || r.st.phase === 'over') return ok();
+        this.g.end(r.st, (seat ? seat.name : att.name) + ' ended the game.');
+        ok(); await this.sendState(); this.sendLobby(); return;
+      }
+      case 'quit': {
+        // party room: out of this game, but still in the room (watching, chatting, ready for the next game)
+        if (!r.party || !seat) return fail('Not in a party room.');
+        const st = r.st, i = r.seats.indexOf(seat);
+        if (st && st.phase !== 'over' && st.pl[i] && !st.pl[i].out) { this.g.forfeit(st, i, seat.name + ' left this game but is still in the room.'); }
+        try { await this.acc().clearActive(pid, r.code); } catch (e) { }
+        ok(); if (r.st) await this.sendState(); this.sendLobby(); return;
       }
       case 'idle': {
         if (!seat) return;
@@ -873,6 +915,8 @@ export class Room extends DurableObject {
           r.seats[i].offSince = 0; r.seats[i].left = true;
         }
         try { await this.acc().clearActive(pid, r && r.code); } catch (e) { }
+        if (r && r.host === pid) { const next = r.seats.find(s => s.pid !== pid && !s.bot && !s.left && this.sockets(s.pid).length); if (next) { r.host = next.pid; this.broadcast('notice', { text: next.name + ' is the host now.' }); } }
+        if (r && r.party && i >= 0 && !(st && st.pl[i])) r.seats.splice(i, 1); // a watcher leaving the party room
         try { ws.close(1000, 'left'); } catch (x) { }
         this.closing = ws;
         try { await this.leftInner(pid, ws); } finally { this.closing = null; }

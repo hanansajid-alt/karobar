@@ -17,6 +17,8 @@ export function startParty(game) {
   const E = game.engine;
   const P = { user: null, sock: null, mode: null, room: null, roomCode: null, st: null, gid: 0, lastEv: 0, queue: [], busy: false, away: [], awayDl: [], pics: [], voice: [], deadlineAt: 0, waiting: false, talking: {}, localSeats: null, localSet: E.settings(game.defaults || {}), watch: null };
   window.DA = P; // handy for testing
+  window.DA_GAME = game.id;
+  const PARTY_GAMES = [['ludo', 'Ludo'], ['carrom', 'Carrom'], ['onu', 'ONU'], ['snakes', 'Saanp Seedhi'], ['tycoon', 'Desi Tycoon']];
   P._ingest = st => ingest(st);
 
   // ---------------- page ----------------
@@ -32,6 +34,8 @@ export function startParty(game) {
       <div class="tabs" role="tablist"><button class="on" data-tab="online">Play online</button><button data-tab="local">Play on this device</button></div>
       <div id="tab-online">
         <button class="big" id="createBtn" style="width:100%">Create a room</button>
+        <button class="ghost" id="partyBtn" style="width:100%;margin-top:8px">Create a party room</button>
+        <p class="hint" style="margin:6px 0 0;color:var(--soft);font-size:13px">A party room keeps your group together: one code, and the host can switch between all the games.</p>
         <div class="lbl">Join a friend's room</div>
         <form class="row" id="joinForm"><input id="codeIn" maxlength="5" placeholder="Room code" autocomplete="off" aria-label="Room code" style="flex:1;text-transform:uppercase;letter-spacing:3px;font-weight:800"><button class="big">Join</button></form>
         <div id="rejoinBox" class="hide" style="margin-top:14px;background:rgba(243,204,47,.14);border:1px solid rgba(243,204,47,.5);border-radius:12px;padding:10px 12px">
@@ -57,6 +61,7 @@ export function startParty(game) {
         <button class="tb ib" id="oSpk" aria-pressed="false">${ICON.spk}<span>Speaker</span></button>
         <span style="color:var(--soft);font-size:14px">Talk while you play.</span>
       </div>
+      <div id="partyBox" class="hide"></div>
       <div class="lbl">Players</div><div class="seats" id="roomSeats"></div>
       <div class="row" style="margin-top:8px"><button class="ghost" id="addBot">Add computer player</button></div>
       <div id="roomSettings"></div>
@@ -243,6 +248,16 @@ export function startParty(game) {
       try { history.replaceState(history.state, '', location.pathname + '#' + r.code); } catch (e) { }
     });
   };
+  function createParty() {
+    Snd.unlock(); lobErr('');
+    if (!P.sock) return lobErr('Not connected yet. Try again in a moment.');
+    P.sock.emit('create', { game: game.id, token: -1, settings: P.localSet, party: true }, r => {
+      if (!r.ok) return lobErr(r.err);
+      P.roomCode = r.code;
+      try { history.replaceState(history.state, '', location.pathname + '#' + r.code); } catch (e) { }
+    });
+  }
+  $('partyBtn').onclick = createParty;
   $('joinForm').onsubmit = e => { e.preventDefault(); Snd.unlock(); const c = $('codeIn').value.trim().toUpperCase(); if (!/^[A-Z0-9]{5}$/.test(c)) return lobErr('A room code has 5 letters or numbers.'); join(c, false); };
   $('rejoinBtn').onclick = () => { const a = activeGame(); if (a) join(a.code, false); };
   $('rejoinForget').onclick = () => { setActive(null); renderRejoin(); };
@@ -259,12 +274,13 @@ export function startParty(game) {
     if (!inRoom) { renderRejoin(); return; }
     const host = r.host === P.user.id, adm = P.user.admin;
     $('roomCode').textContent = r.code;
+    renderParty(r, host || adm);
     $('roomSeats').innerHTML = r.seats.map(s => {
       const mine = s.pid === P.user.id, v = P.voice.find(x => x.pid === s.pid);
       const used = r.seats.filter(o => o !== s).map(o => o.token);
       const colorSel = mine && !r.started ? `<select data-tok aria-label="Your colour">${game.colors.map((c, k) => k < game.engineColors ? `<option value="${k}"${k === s.token ? ' selected' : ''}${used.includes(k) ? ' disabled' : ''}>${esc(c.name)}</option>` : '').join('')}</select>` : '';
       return `<div class="seat"><span class="sw" style="background:${game.colors[s.token] ? game.colors[s.token].hex : '#888'}"></span>${A.avatar(s.name, s.pic, game.colors[s.token] ? game.colors[s.token].hex : '#888', 32)}
-        <span class="nm">${esc(s.name)}${s.pid === r.host ? ' <span class="badge">host</span>' : ''}${mine ? ' <span class="badge you">you</span>' : ''}<small>${s.bot ? 'Computer' : s.online ? 'Here' + (v ? (v.mic ? ', mic on' : ', mic off') : '') : 'Not connected'}</small></span>
+        <span class="nm">${esc(s.name)}${s.pid === r.host ? ' <span class="badge">host</span>' : ''}${mine ? ' <span class="badge you">you</span>' : ''}<small>${s.bot ? 'Computer' : s.online ? 'Here' + (v ? (v.mic ? ', mic on' : ', mic off') : '') : 'Not connected'}${r.party && r.playing && !(r.inGame || []).includes(s.pid) ? ', watching this game' : ''}</small></span>
         ${colorSel}${(host || adm) && !mine && (!r.started) ? `<button class="x" data-kick="${esc(s.pid)}" aria-label="Remove ${esc(s.name)}">\u2715</button>` : ''}</div>`;
     }).join('');
     const playing = !!(P.st && P.st.phase !== 'over' && P.mode === 'online');
@@ -276,6 +292,17 @@ export function startParty(game) {
     $('waitHost').textContent = playing ? '' : (host || adm) ? (r.seats.length < 2 ? 'Add a computer player or wait for a friend to join with the code.' : '') : 'Waiting for the host to start the game.';
     renderSettings($('roomSettings'), r.settings, (host || adm) && !playing, s => P.sock.emit('settings', s));
     renderVoice();
+  }
+  function renderParty(r, boss) {
+    const box = $('partyBox'); box.classList.toggle('hide', !r.party); if (!r.party) return;
+    let h = '<div class="lbl">Party room: pick the game</div><div class="presets" id="partyGames">';
+    h += PARTY_GAMES.map(([id, name]) => `<button type="button" class="ghost${id === r.game ? ' on' : ''}" data-pg="${id}"${!boss || r.playing ? ' disabled' : ''}>${esc(name)}</button>`).join('') + '</div>';
+    if (r.playing) h += boss ? '<div class="row" style="margin-top:8px"><button class="ghost" id="endForAll">End this game for everyone</button><span style="color:var(--soft);font-size:13px">Then you can pick another game.</span></div>' : '<p style="color:var(--soft);margin:6px 0 0">A game is on. You can pick a new one when it ends.</p>';
+    else if (!boss) h += '<p style="color:var(--soft);margin:6px 0 0">The host picks the game. Everyone moves together.</p>';
+    if (r.seats.length > game.max && !r.playing) h += '<p class="err" style="margin:6px 0 0">' + esc(game.title) + ' is for up to ' + game.max + ' players and there are ' + r.seats.length + ' here.</p>';
+    box.innerHTML = h;
+    box.querySelectorAll('[data-pg]').forEach(b => b.onclick = () => { if (b.dataset.pg === r.game) return; P.sock.emit('switch', { game: b.dataset.pg }, x => { if (x && !x.ok) lobErr(x.err); }); });
+    const e = $('endForAll'); if (e) e.onclick = () => confirmBox('End this game?', 'The game stops for everyone and you go back to the room.', () => P.sock.emit('endgame', {}, x => { if (x && !x.ok) toastAny(x.err); }), 'End it');
   }
   $('roomSeats').addEventListener('change', e => { if (e.target.matches('[data-tok]')) P.sock.emit('token', +e.target.value); });
   $('roomSeats').addEventListener('click', e => { const b = e.target.closest('[data-kick]'); if (b) P.sock.emit('kick', b.dataset.kick); });
@@ -327,7 +354,7 @@ export function startParty(game) {
   function mySeats(st) {
     st = st || P.st; if (!st) return [];
     if (P.mode === 'local') return st.pl.map((p, i) => i).filter(i => !st.pl[i].bot);
-    return st.pl.map((p, i) => i).filter(i => st.pl[i].cid === P.user.id && !st.pl[i].bot);
+    return st.pl.map((p, i) => i).filter(i => st.pl[i].cid === P.user.id && !st.pl[i].bot && !(P.room && P.room.party && st.pl[i].out));
   }
   function ingest(st) {
     P.st = st;
@@ -423,8 +450,9 @@ export function startParty(game) {
       btns = r.buttons;
     } else if (act >= 0) {
       const p = st.pl[act];
-      if (P.mode === 'online' && P.away[act] && P.awayDl[act]) msg = 'Waiting for <em>' + esc(p.n) + '</em> to reconnect\u2026 <span class="cd" data-dl="' + P.awayDl[act] + '">' + clock(P.awayDl[act]) + '</span> left';
-      else msg = 'Waiting for <em>' + esc(p.n) + '</em>' + (p.bot ? ' (computer)' : '') + '\u2026';
+      if (P.mode === 'online' && P.room && P.room.party && !mine.length && !P.spectating) msg = 'You\u2019re watching this game. You\u2019ll play in the next one. ';
+      if (P.mode === 'online' && P.away[act] && P.awayDl[act]) msg += 'Waiting for <em>' + esc(p.n) + '</em> to reconnect\u2026 <span class="cd" data-dl="' + P.awayDl[act] + '">' + clock(P.awayDl[act]) + '</span> left';
+      else msg += 'Waiting for <em>' + esc(p.n) + '</em>' + (p.bot ? ' (computer)' : '') + '\u2026';
     }
     if (P.deadlineAt && act >= 0 && !st.pl[act].bot && st.phase !== 'over' && !P.busy) msg += ' <span class="timer" data-dl="' + P.deadlineAt + '">' + Math.max(0, Math.ceil((P.deadlineAt - Date.now()) / 1000)) + 's</span>';
     $('msg').innerHTML = msg;
@@ -470,7 +498,19 @@ export function startParty(game) {
   $('rulesBtn').onclick = () => modal('How to play', game.rules(P.st ? P.st.set : P.localSet), [{ label: 'Got it', fn: closeModal }]);
   $('roomBtn').onclick = () => { $('menu').classList.add('hide'); $('hud').classList.add('hide'); $('lobby').classList.remove('hide'); renderRoom(); };
   $('hubBtn').onclick = () => { if (P.st && P.st.phase !== 'over' && !P.spectating && mySeats().length) confirmBox('Leave this game?', leaveText(), () => { leaveGame(); location.href = '/'; }); else location.href = '/'; };
-  $('quitBtn').onclick = () => { $('menu').classList.add('hide'); if (P.spectating || !P.st || P.st.phase === 'over' || !mySeats().length) { leaveGame(); return; } confirmBox('Leave this game?', leaveText(), leaveGame); };
+  $('quitBtn').onclick = () => {
+    $('menu').classList.add('hide');
+    if (P.mode === 'online' && P.room && P.room.party) {
+      const playing = P.st && P.st.phase !== 'over' && mySeats().length;
+      modal('Leave?', '<p>' + (playing ? 'Go back to the party room and watch, or leave the room altogether.' : 'Go back to the party room, or leave it altogether.') + '</p>', [
+        { label: 'Cancel', cls: 'ghost', fn: closeModal },
+        { label: 'Back to the room', fn: () => { closeModal(); if (playing) P.sock.emit('quit', {}, () => { }); goLobby(); } },
+        { label: 'Leave the room', cls: 'danger', fn: () => { closeModal(); leaveOnline(false); } }]);
+      return;
+    }
+    if (P.spectating || !P.st || P.st.phase === 'over' || !mySeats().length) { leaveGame(); return; }
+    confirmBox('Leave this game?', leaveText(), leaveGame);
+  };
   const leaveText = () => P.mode === 'online' ? 'You will be out of the game. (If you only lose connection or close the app by mistake, you have 2 minutes to come back.)' : 'This game will end.';
   function leaveGame() {
     if (P.mode === 'online') { leaveOnline(false); return; }
@@ -538,6 +578,11 @@ export function startParty(game) {
     const w = new URLSearchParams(location.search).get('watch');
     if (w && P.user.admin) P.watch = w.toUpperCase();
     if (u) connect();
+    if (u && new URLSearchParams(location.search).get('party') === '1' && !hashCode()) {
+      try { history.replaceState(null, '', location.pathname); } catch (e) { }
+      const tryMake = (n) => { if (P.sock && P.sock.connected !== false && P.user) createParty(); else if (n < 20) setTimeout(() => tryMake(n + 1), 300); };
+      setTimeout(() => tryMake(0), 600);
+    }
     if (hashCode()) $('codeIn').value = hashCode();
     renderRejoin();
     const st = P.site || {};

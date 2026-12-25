@@ -83,6 +83,7 @@
   V.attach = function (sock, me) {
     V.sock = sock; V.me = me;
     sock.on('voice', function (list) {
+      try { var keep = JSON.parse(sessionStorage.getItem('da-voice') || 'null'); if (keep) { sessionStorage.removeItem('da-voice'); if (keep.spk) V.setSpeaker(true); if (keep.mic) V.setMic(true).catch(function () { }); } } catch (e) { }
       V.roster = (Array.isArray(list) ? list : []).map(function (x) { return typeof x === 'string' ? x : x && x.pid; }).filter(Boolean);
       sync();
     });
