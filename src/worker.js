@@ -20,10 +20,11 @@ const SESSION_DAYS = 90;
 const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish'];
 const SOUND_MAX = 1500000;
 // settings the admin can change from the Admin panel (stored in the Accounts object)
-const SITE_DEFAULTS = { tagline: '', games: { ludo: true, snakes: true, tycoon: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
+const SITE_DEFAULTS = { soundPack: true, tagline: '', games: { ludo: true, snakes: true, tycoon: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
 function cleanSite(x, old) {
   const o = Object.assign({}, SITE_DEFAULTS, old || {}), d = x || {};
   if (d.tagline !== undefined) o.tagline = clean(d.tagline, 120);
+  if (d.soundPack !== undefined) o.soundPack = !!d.soundPack;
   if (d.games) { o.games = Object.assign({}, o.games); ['ludo', 'snakes', 'tycoon'].forEach(g => { if (d.games[g] !== undefined) o.games[g] = !!d.games[g]; }); }
   if (d.pause) o.pause = { on: !!d.pause.on, text: clean(d.pause.text, 200) };
   if (d.guests !== undefined) o.guests = d.guests === null ? null : !!d.guests;

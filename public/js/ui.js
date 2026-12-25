@@ -1004,7 +1004,7 @@
       }
       fetch('/api/config').then(function (r) { return r.json(); }).then(function (c) {
         var site = (c && c.site) || {};
-        if (Snd.setCustom) Snd.setCustom(site.sounds || {});
+        if (Snd.setCustom) Snd.setCustom(site.sounds || {}, site.soundPack !== false);
         if (site.defaults && site.defaults.tycoon) { applySettingsToForm(site.defaults.tycoon); }
         if (!u.admin && site.pause && site.pause.on) { $('createBtn').disabled = true; lobErr(site.pause.text || 'Desi Adda is paused for a little while. Please come back later.'); }
         else if (!u.admin && site.games && site.games.tycoon === false) { $('createBtn').disabled = true; lobErr('Desi Tycoon is switched off right now.'); }

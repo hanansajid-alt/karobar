@@ -508,7 +508,7 @@ export function startParty(game) {
   // ---------------- start ----------------
   Promise.all([A.gate(), fetch('/api/config').then(r => r.json()).catch(() => ({}))]).then(([u, cfg]) => {
     P.site = (cfg && cfg.site) || {};
-    if (Snd.setCustom) Snd.setCustom(P.site.sounds || {});
+    if (Snd.setCustom) Snd.setCustom(P.site.sounds || {}, P.site.soundPack !== false);
     if (P.site.defaults && P.site.defaults[game.id]) P.localSet = E.settings(P.site.defaults[game.id]);
     return u;
   }).then(u => {

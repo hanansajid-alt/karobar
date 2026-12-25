@@ -43,16 +43,24 @@
     home: function () { [784, 988, 1175].forEach(function (f, i) { setTimeout(function () { tone(f, 0.18, 'sine', 0.07); }, i * 90); }); }
   };
   // ---------- the admin's own clips (uploaded in the Admin panel) ----------
+  // the built-in funny sound pack (files in /sounds), used unless the admin switched it off or uploaded their own
+  var PACK = ['win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish'];
   var custom = {}, buffers = {}, loading = {}, playing = null;
+  function url(key) { var v = custom[key]; return v === 'pack' ? '/sounds/' + key + '.mp3' : '/api/sound/' + key + '?v=' + v; }
   function load(key) {
     var v = custom[key], c = ac(); if (!v || !c || buffers[key + ':' + v] || loading[key + ':' + v]) return;
     loading[key + ':' + v] = 1;
-    fetch('/api/sound/' + key + '?v=' + v).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
+    fetch(url(key)).then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
       .then(function (b) { return new Promise(function (res, rej) { c.decodeAudioData(b, res, rej); }); })
       .then(function (buf) { buffers[key + ':' + v] = buf; }).catch(function () { });
   }
   // map of key -> version; clips download in the background
-  K.Sound.setCustom = function (map) { custom = map || {}; Object.keys(custom).forEach(load); };
+  K.Sound.setCustom = function (map, pack) {
+    custom = {};
+    if (pack !== false) PACK.forEach(function (k) { custom[k] = 'pack'; });
+    Object.keys(map || {}).forEach(function (k) { custom[k] = map[k]; });
+    Object.keys(custom).forEach(load);
+  };
   // play the clip for this moment; false if there is none (then the normal sound plays)
   K.Sound.fx = function (key) {
     if (!key || !custom[key]) return false;

@@ -105,6 +105,12 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
 .hint{color:var(--soft);margin:0 0 10px}
 .row2{display:flex;gap:10px;flex-wrap:wrap}
 .game.off{opacity:.45}
+.cutter{position:fixed;inset:0;z-index:8;background:rgba(8,10,28,.7);display:grid;place-items:center;padding:16px}
+.cbox{width:min(680px,100%);background:var(--night2);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:12px}
+.cbox h3{font-size:24px}
+#cutWave{width:100%;height:110px;background:#10153a;border-radius:12px;cursor:pointer;touch-action:manipulation}
+.ctime{display:flex;justify-content:space-between;color:var(--soft);font-weight:700}
+.clen{display:flex;gap:10px;align-items:center;font-weight:700;color:var(--soft)}
 .toast{position:fixed;left:50%;bottom:max(20px,env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ivory);color:var(--night);font-weight:800;border-radius:12px;padding:12px 18px;box-shadow:0 10px 30px rgba(0,0,0,.4);z-index:9}
 
 @media(max-width:860px){
@@ -223,7 +229,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
       <div class="chks"><label><input type="checkbox" id="gLudo"> Ludo</label><label><input type="checkbox" id="gSnakes"> Saanp Seedhi</label><label><input type="checkbox" id="gTycoon"> Desi Tycoon</label></div>
       <label class="chkl"><input type="checkbox" id="sPause"> Pause the whole site (only admins can make new rooms)</label>
       <label>Message while paused<input id="sPauseText" maxlength="200" placeholder="Back soon! We are adding something new."></label>
-      <label>Who can sign in<select id="sGuests"><option value="0">Google accounts only</option><option value="1">Google accounts and guests (name only)</option></select></label>
+      <label>Who can sign in<select id="sGuests"><option value="0">Google accounts only</option><option value="1">Google accounts and guests (name and password)</option></select></label>
       <label>Time to rejoin after losing connection<select id="sGrace"><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select></label>
       <label>Computer player names (separated by commas)<input id="sBots" maxlength="200"></label>
       <button>Save settings</button>
@@ -240,9 +246,21 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
   </div>
   <div class="panel">
     <h3>Game sounds</h3>
-    <p class="hint">Pick your own clip (up to about 15 seconds) for any moment. Everyone in the game hears it instead of the normal sound.</p>
+    <label class="chkl" style="margin-bottom:8px"><input type="checkbox" id="packOn"> Funny sound pack (sad trombone for rent, dhol for a 6, siren for jail and more)</label>
+    <p class="hint">Or use your own: pick any song or sound file from your phone or computer, even a long one, then choose the part you want. Everyone in the game hears it at that moment.</p>
     <div class="list" id="sounds"></div>
     <input type="file" id="soundFile" accept="audio/*" class="hide">
+  </div>
+  <div id="cutter" class="cutter hide" role="dialog" aria-modal="true" aria-label="Cut your clip">
+    <div class="cbox">
+      <h3 id="cutTitle">Cut your clip</h3>
+      <p class="hint" id="cutHint">Tap the picture of the song where your part starts, or use the buttons. Then press Listen.</p>
+      <canvas id="cutWave" width="640" height="110"></canvas>
+      <div class="ctime"><span id="cutFrom"></span><span id="cutDur"></span></div>
+      <div class="row2"><button type="button" class="ghost" data-nudge="-5">-5 s</button><button type="button" class="ghost" data-nudge="-1">-1 s</button><button type="button" class="ghost" data-nudge="-0.2">-0.2 s</button><button type="button" class="ghost" data-nudge="0.2">+0.2 s</button><button type="button" class="ghost" data-nudge="1">+1 s</button><button type="button" class="ghost" data-nudge="5">+5 s</button></div>
+      <label class="clen">Length <select id="cutLen"><option value="3">3 seconds</option><option value="5" selected>5 seconds</option><option value="8">8 seconds</option><option value="10">10 seconds</option><option value="15">15 seconds</option></select></label>
+      <div class="row2"><button type="button" id="cutPlay">Listen</button><button type="button" id="cutSave">Save this part</button><button type="button" class="ghost" id="cutCancel">Cancel</button></div>
+    </div>
   </div>
   <div class="panel">
     <h3>Default rules</h3>
@@ -433,6 +451,7 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
   function readPairs(t) { return String(t || '').split(/[,\n;]+/).map(function (x) { var m = x.match(/(\d+)\s*[-\u2013>to ]+\s*(\d+)/); return m ? [+m[1], +m[2]] : null; }).filter(Boolean); }
   function fillSite(st, guests) {
     $('sTag').value = st.tagline || '';
+    $('packOn').checked = st.soundPack !== false;
     var g = st.games || {}; $('gLudo').checked = g.ludo !== false; $('gSnakes').checked = g.snakes !== false; $('gTycoon').checked = g.tycoon !== false;
     $('sPause').checked = !!(st.pause && st.pause.on); $('sPauseText').value = (st.pause && st.pause.text) || '';
     $('sGuests').value = guests ? '1' : '0';
@@ -467,28 +486,83 @@ input,select{font:inherit;font-size:16px;color:var(--night);background:var(--ivo
     api('/api/admin/sounds').then(function (r) {
       var have = {}; (r.sounds || []).forEach(function (x) { have[x.key] = x; });
       $('sounds').innerHTML = SOUNDS.map(function (x) {
-        var h = have[x[0]];
-        return '<div class="item"><div class="who"><div><b>' + esc(x[1]) + '</b><small>' + (h ? 'Your clip: ' + esc(h.name || 'audio') + ' (' + Math.round(h.size / 1024) + ' KB)' : 'Normal sound') + '</small></div></div>' +
-          '<button class="ghost" data-pick="' + x[0] + '">' + (h ? 'Change' : 'Choose a file') + '</button>' +
-          (h ? '<button class="ghost" data-play="' + x[0] + '" data-v="' + h.at + '">Play</button><button class="ghost" data-sdel="' + x[0] + '">Remove</button>' : '') + '</div>';
+        var h = have[x[0]], pack = packOn() && PACK[x[0]];
+        var src = h ? '/api/sound/' + x[0] + '?v=' + h.at : pack ? '/sounds/' + x[0] + '.mp3' : '';
+        return '<div class="item"><div class="who"><div><b>' + esc(x[1]) + '</b><small>' + (h ? 'Your clip: ' + esc(h.name || 'audio') + ' (' + Math.round(h.size / 1024) + ' KB)' : pack ? 'Funny pack: ' + PACK[x[0]] : 'Normal sound') + '</small></div></div>' +
+          '<button class="ghost" data-pick="' + x[0] + '">' + (h ? 'Change' : 'Use my own') + '</button>' +
+          (src ? '<button class="ghost" data-src="' + src + '">Play</button>' : '') + (h ? '<button class="ghost" data-sdel="' + x[0] + '">Remove mine</button>' : '') + '</div>';
       }).join('');
     });
   }
   $('sounds').addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return;
     if (b.dataset.pick) { soundFor = b.dataset.pick; $('soundFile').value = ''; $('soundFile').click(); }
-    if (b.dataset.play) { if (previewAudio) previewAudio.pause(); previewAudio = new Audio('/api/sound/' + b.dataset.play + '?v=' + b.dataset.v); previewAudio.play().catch(function () { toast('Could not play it here.'); }); setTimeout(function () { if (previewAudio) previewAudio.pause(); }, 15000); }
-    if (b.dataset.sdel) { api('/api/admin/sound-delete', { key: b.dataset.sdel }).then(function () { toast('Back to the normal sound.'); loadSounds(); }); }
+    if (b.dataset.src) { if (previewAudio) previewAudio.pause(); previewAudio = new Audio(b.dataset.src); previewAudio.play().catch(function () { toast('Could not play it here.'); }); setTimeout(function () { if (previewAudio) previewAudio.pause(); }, 15000); }
+    if (b.dataset.sdel) { api('/api/admin/sound-delete', { key: b.dataset.sdel }).then(function () { toast(packOn() && PACK[b.dataset.sdel] ? 'Back to the funny pack sound.' : 'Back to the normal sound.'); loadSounds(); }); }
   });
+  var PACK = { win: 'dhol roll, fanfare and cheering', ty_rent: 'sad trombone', ty_buy: 'cash register', ty_build: 'hammer and ding', ty_jail: 'police siren', ty_go: 'coins and ta-da', ty_card: 'magic harp', ty_bankrupt: 'falling whistle and crash', lu_six: 'dhol beat', lu_capture: 'bonk', lu_home: 'little fanfare', sn_six: 'dhol beat', sn_snake: 'hiss and slide whistle', sn_ladder: 'rising whistle and boing', sn_finish: 'fanfare and cheering' };
+  function packOn() { return !(cfg.site && cfg.site.soundPack === false); }
+  $('packOn').onchange = function () { saveSite({ soundPack: this.checked }, this.checked ? 'Funny sound pack on.' : 'Funny sound pack off.'); cfg.site = cfg.site || {}; cfg.site.soundPack = this.checked; loadSounds(); };
+  // ----- song cutter: pick any song, choose the part, the browser cuts and shrinks it -----
+  var cut = null;
   $('soundFile').onchange = function () {
     var f = this.files && this.files[0]; if (!f || !soundFor) return;
-    if (f.size > 1500000) { toast('That file is too big. Use a clip under 1.5 MB (about 15 seconds).'); return; }
-    var type = f.type || (/\.mp3$/i.test(f.name) ? 'audio/mpeg' : /\.m4a$/i.test(f.name) ? 'audio/mp4' : /\.wav$/i.test(f.name) ? 'audio/wav' : /\.ogg$/i.test(f.name) ? 'audio/ogg' : '');
-    if (!/^audio\//.test(type)) { toast('Pick an audio file (mp3, m4a, wav or ogg).'); return; }
-    toast('Uploading\u2026');
-    fetch('/api/admin/sound?key=' + soundFor + '&name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'content-type': type }, body: f, credentials: 'same-origin' })
-      .then(function (r) { return r.json(); }).then(function (r) { toast(r.ok ? 'Saved. Everyone hears it from their next game.' : r.err || 'Could not upload.'); loadSounds(); })
-      .catch(function () { toast('Could not upload. Check your internet.'); });
+    if (f.size > 80e6) { toast('That file is very big. Pick a song under 80 MB.'); return; }
+    toast('Opening the song\u2026');
+    var AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+    f.arrayBuffer().then(function (data) { return new Promise(function (res, rej) { ac.decodeAudioData(data, res, rej); }); })
+      .then(function (buf) {
+        cut = { buf: buf, ac: ac, start: 0, key: soundFor, name: f.name, src: null };
+        var label = (SOUNDS.filter(function (x) { return x[0] === soundFor; })[0] || [0, ''])[1];
+        $('cutTitle').textContent = 'Cut your clip: ' + label;
+        $('cutter').classList.remove('hide'); drawWave(); showTimes();
+      })
+      .catch(function () { toast('This phone can\u2019t open that file. Try an mp3 or m4a song.'); });
+  };
+  function lenNow() { return Math.min(+$('cutLen').value, cut.buf.duration); }
+  function clampStart() { cut.start = Math.max(0, Math.min(cut.start, cut.buf.duration - lenNow())); }
+  function fmt(t) { t = Math.max(0, t); return Math.floor(t / 60) + ':' + ('0' + (t % 60).toFixed(1)).slice(-4); }
+  function showTimes() { clampStart(); $('cutFrom').textContent = 'From ' + fmt(cut.start) + ' to ' + fmt(cut.start + lenNow()); $('cutDur').textContent = 'Song: ' + fmt(cut.buf.duration); drawWave(); }
+  function drawWave() {
+    var cv = $('cutWave'), g = cv.getContext('2d'), W = cv.width, H = cv.height, d = cut.buf.getChannelData(0), step = Math.max(1, Math.floor(d.length / W));
+    g.clearRect(0, 0, W, H);
+    var x0 = cut.start / cut.buf.duration * W, x1 = (cut.start + lenNow()) / cut.buf.duration * W;
+    g.fillStyle = 'rgba(255,176,32,.28)'; g.fillRect(x0, 0, Math.max(2, x1 - x0), H);
+    for (var x = 0; x < W; x++) {
+      var m = 0; for (var i = x * step, e = Math.min(d.length, i + step); i < e; i += 8) { var v = Math.abs(d[i]); if (v > m) m = v; }
+      g.fillStyle = x >= x0 && x <= x1 ? '#ffb020' : '#6b78c7'; var h = Math.max(1, m * H * .9); g.fillRect(x, (H - h) / 2, 1, h);
+    }
+  }
+  $('cutWave').onclick = function (e) { var r = this.getBoundingClientRect(); cut.start = (e.clientX - r.left) / r.width * cut.buf.duration; showTimes(); playCut(); };
+  document.querySelectorAll('[data-nudge]').forEach(function (b) { b.onclick = function () { cut.start += +b.dataset.nudge; showTimes(); }; });
+  $('cutLen').onchange = showTimes;
+  function stopCut() { if (cut && cut.src) { try { cut.src.stop(); } catch (e) { } cut.src = null; } }
+  function playCut() { stopCut(); var s = cut.ac.createBufferSource(); s.buffer = cut.buf; s.connect(cut.ac.destination); if (cut.ac.state === 'suspended') cut.ac.resume(); s.start(0, cut.start, lenNow()); cut.src = s; }
+  $('cutPlay').onclick = playCut;
+  $('cutCancel').onclick = function () { stopCut(); $('cutter').classList.add('hide'); cut = null; };
+  // mono, 22 kHz, with a soft fade in and out: 15 seconds comes to about 0.6 MB
+  function wavOf(buf) {
+    var d = buf.getChannelData(0), n = d.length, out = new DataView(new ArrayBuffer(44 + n * 2)), w = function (o, s) { for (var i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+    w(0, 'RIFF'); out.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+    out.setUint32(24, buf.sampleRate, true); out.setUint32(28, buf.sampleRate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); w(36, 'data'); out.setUint32(40, n * 2, true);
+    for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, d[i])); out.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+    return new Blob([out], { type: 'audio/wav' });
+  }
+  $('cutSave').onclick = function () {
+    stopCut(); var len = lenNow(), rate = 22050;
+    var off = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, Math.ceil(len * rate), rate);
+    var s = off.createBufferSource(), g = off.createGain(); s.buffer = cut.buf; s.connect(g); g.connect(off.destination);
+    g.gain.setValueAtTime(0, 0); g.gain.linearRampToValueAtTime(1, 0.05); g.gain.setValueAtTime(1, Math.max(0.06, len - 0.35)); g.gain.linearRampToValueAtTime(0, len);
+    s.start(0, cut.start, len);
+    $('cutSave').disabled = true; $('cutSave').textContent = 'Saving\u2026';
+    off.startRendering().then(function (rendered) {
+      var blob = wavOf(rendered), key = cut.key, nm = cut.name.replace(/\.[a-z0-9]+$/i, '') + ' (' + fmt(cut.start) + ')';
+      return fetch('/api/admin/sound?key=' + key + '&name=' + encodeURIComponent(nm), { method: 'POST', headers: { 'content-type': 'audio/wav' }, body: blob, credentials: 'same-origin' }).then(function (r) { return r.json(); });
+    }).then(function (r) {
+      toast(r.ok ? 'Saved. Everyone hears it from their next game.' : r.err || 'Could not save.');
+      if (r.ok) { $('cutter').classList.add('hide'); cut = null; loadSounds(); }
+    }).catch(function () { toast('Could not save. Check your internet.'); })
+      .then(function () { $('cutSave').disabled = false; $('cutSave').textContent = 'Save this part'; });
   };
   $('userSearch').onsubmit = function (e) { e.preventDefault(); loadUsers($('uq').value.trim()); };
   $('annForm').onsubmit = function (e) { e.preventDefault(); api('/api/admin/announce', { text: $('annText').value }).then(function (r) { toast(r.ok ? 'Message saved.' : 'Could not save.'); }); };
