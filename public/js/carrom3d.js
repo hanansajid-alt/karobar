@@ -1,0 +1,413 @@
+/* Carrom in 3D: a maple board with printed lines, a lacquered frame, deep pockets, grooved coins and an ivory striker.
+   Your turn: slide the striker along your line, then pull back from it and let go. Everyone sees the aim live.
+   Shots are replayed with the same physics the server used, so every screen shows the same shot. */
+import { THREE, createStage, canvasTex, ease, woodTexture } from './stage3d.js';
+
+const C = window.K.Carrom;
+const KS = 0.2;                       // world units per centimetre
+const TOP = 0;                        // board surface
+const CH = 0.2, SHH = 0.22;          // coin and striker thickness
+const W = (bx, by) => new THREE.Vector3(bx * KS, TOP, -by * KS);
+const COIN_COL = { w: '#f7efdc', b: '#1e1b1b', q: '#d0122f' };
+
+export function createCarromScene(colors) {
+  const S = { onPick: null };
+  let stage, st0 = null, mine = [], ctx = { busy: true }, coins = {}, striker, guide, power, ghost, trophies = [], over = null, sideOf = 0, input = null, live = null, slider = null;
+
+  // ---------- textures ----------
+  function boardTexture() {
+    const N = 2048, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+    const px = N / (2 * C.H), X = bx => (bx + C.H) * px, Y = by => (C.H - by) * px;
+    // pale maple with a soft lamp glow
+    const gr = g.createRadialGradient(N / 2, N / 2, N * .1, N / 2, N / 2, N * .75); gr.addColorStop(0, '#eccb8c'); gr.addColorStop(.7, '#d9ad68'); gr.addColorStop(1, '#c89252');
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    for (let i = 0; i < 260; i++) {
+      const y = Math.random() * N; g.globalAlpha = .05 + Math.random() * .08; g.strokeStyle = Math.random() < .8 ? '#8a5a26' : '#f7e2b5'; g.lineWidth = 1 + Math.random() * 3;
+      g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= N; x += 64) g.lineTo(x, y + Math.sin(x / 220 + i) * 5); g.stroke();
+    }
+    g.globalAlpha = 1;
+    const ink = '#1d1410', red = '#b3122a';
+    g.lineCap = 'round';
+    // the four lines you shoot from: two lines with a red circle at each end
+    C.SIDES.forEach((sd, k) => {
+      g.save(); g.translate(N / 2, N / 2); g.rotate(-k * Math.PI / 2);
+      const y0 = C.BL * px, half = 23.5 * px, gap = C.RC * px;
+      g.strokeStyle = ink; g.lineWidth = px * .22;
+      [y0 - gap, y0 + gap].forEach(y => { g.beginPath(); g.moveTo(-half, y); g.lineTo(half, y); g.stroke(); });
+      [-half, half].forEach(x => { g.beginPath(); g.arc(x, y0, gap, 0, 7); g.fillStyle = red; g.fill(); g.lineWidth = px * .22; g.stroke(); g.beginPath(); g.arc(x, y0, gap * .45, 0, 7); g.fillStyle = '#ecd29a'; g.fill(); });
+      g.restore();
+    });
+    // the arrows from each pocket towards the middle
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
+      const a0 = 31, a1 = 12.5;
+      g.strokeStyle = ink; g.lineWidth = px * .22;
+      g.beginPath(); g.moveTo(X(sx * a0), Y(sy * a0)); g.lineTo(X(sx * a1), Y(sy * a1)); g.stroke();
+      // the curved end
+      const cx = X(sx * (a1 + 2.4)), cy = Y(sy * (a1 + 2.4)), ang = Math.atan2(Y(sy) - Y(0), X(sx) - X(0));
+      g.beginPath(); g.arc(cx, cy, 3.2 * px, ang + Math.PI * .35, ang + Math.PI * 1.65); g.stroke();
+      // arrow head near the pocket
+      const hx = X(sx * a0), hy = Y(sy * a0), back = ang + Math.PI;
+      g.beginPath(); g.moveTo(hx, hy); g.lineTo(hx + Math.cos(back + .4) * px * 2.2, hy + Math.sin(back + .4) * px * 2.2); g.moveTo(hx, hy); g.lineTo(hx + Math.cos(back - .4) * px * 2.2, hy + Math.sin(back - .4) * px * 2.2); g.stroke();
+    });
+    // centre: two rings and a star
+    g.strokeStyle = ink; g.lineWidth = px * .25;
+    g.beginPath(); g.arc(N / 2, N / 2, 8.5 * px, 0, 7); g.stroke();
+    g.beginPath(); g.arc(N / 2, N / 2, 8.0 * px, 0, 7); g.lineWidth = px * .1; g.stroke();
+    g.save(); g.translate(N / 2, N / 2);
+    for (let i = 0; i < 16; i++) {
+      g.rotate(Math.PI / 8); g.fillStyle = i % 2 ? red : ink; g.globalAlpha = i % 2 ? .85 : .75;
+      g.beginPath(); g.moveTo(0, -7.4 * px); g.lineTo(1.05 * px, -2.2 * px); g.lineTo(-1.05 * px, -2.2 * px); g.closePath(); g.fill();
+    }
+    g.globalAlpha = 1; g.restore();
+    g.beginPath(); g.arc(N / 2, N / 2, C.RC * 1.1 * px, 0, 7); g.fillStyle = red; g.fill(); g.strokeStyle = ink; g.lineWidth = px * .15; g.stroke();
+    // pockets: deep holes with a gold edge
+    C.POCKETS.forEach(([pxx, pyy]) => {
+      const cx = X(pxx), cy = Y(pyy), r = C.PR * px;
+      const hg = g.createRadialGradient(cx, cy, r * .1, cx, cy, r); hg.addColorStop(0, '#000'); hg.addColorStop(.75, '#0b0604'); hg.addColorStop(1, '#3a2414');
+      g.fillStyle = hg; g.beginPath(); g.arc(cx, cy, r, 0, 7); g.fill();
+      g.strokeStyle = '#d4a63a'; g.lineWidth = px * .35; g.beginPath(); g.arc(cx, cy, r + px * .2, 0, 7); g.stroke();
+    });
+    return canvasTex(cv, stage);
+  }
+  function coinTexture(col, kind) {
+    const N = 256, cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d');
+    const base = new THREE.Color(col), light = '#' + base.clone().offsetHSL(0, 0, .1).getHexString(), dark = '#' + base.clone().offsetHSL(0, 0, -.12).getHexString();
+    const gr = g.createRadialGradient(N * .4, N * .38, 4, N / 2, N / 2, N * .55); gr.addColorStop(0, light); gr.addColorStop(1, dark);
+    g.fillStyle = gr; g.fillRect(0, 0, N, N);
+    // carved rings
+    const rings = kind === 'striker' ? [.46, .38, .2] : [.44, .33, .2, .09];
+    rings.forEach((r, i) => {
+      g.beginPath(); g.arc(N / 2, N / 2, N * r, 0, 7); g.lineWidth = N * .018;
+      g.strokeStyle = kind === 'striker' ? (i === 1 ? '#2c5fb8' : 'rgba(120,90,40,.55)') : col === COIN_COL.b ? 'rgba(255,255,255,.14)' : 'rgba(0,0,0,.2)'; g.stroke();
+      g.beginPath(); g.arc(N / 2 + 1.5, N / 2 + 1.5, N * r, 0, 7); g.lineWidth = N * .008; g.strokeStyle = 'rgba(255,255,255,.18)'; g.stroke();
+    });
+    if (kind === 'striker') {
+      g.save(); g.translate(N / 2, N / 2); g.fillStyle = '#2c5fb8';
+      for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.ellipse(0, -N * .29, N * .025, N * .055, 0, 0, 7); g.fill(); }
+      g.restore();
+    }
+    return canvasTex(cv, stage);
+  }
+
+  // ---------- the board ----------
+  function buildBoard() {
+    const B = 2 * C.H * KS, FW = 1.25, FH = .36;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(B, .3, B), [0, 0, 0, 0, 0, 0].map((x, i) => i === 2 ? new THREE.MeshPhysicalMaterial({ map: boardTexture(), roughness: .5, clearcoat: .45, clearcoatRoughness: .35, envMapIntensity: .5 }) : new THREE.MeshStandardMaterial({ color: '#7a4a22' })));
+    base.position.y = TOP - .15; base.receiveShadow = true; stage.scene.add(base);
+    // the frame: dark lacquered wood, a little higher than the coins
+    const wood = new THREE.MeshPhysicalMaterial({ map: woodTexture(stage.renderer, '#3b1a0c', '#170803', 1), roughness: .42, clearcoat: .55, clearcoatRoughness: .3, envMapIntensity: .5 });
+    const L = B + FW * 2;
+    [[0, -(B / 2 + FW / 2), L, FW], [0, B / 2 + FW / 2, L, FW], [-(B / 2 + FW / 2), 0, FW, B], [B / 2 + FW / 2, 0, FW, B]].forEach(([x, z, a, b]) => {
+      const f = new THREE.Mesh(new THREE.BoxGeometry(a, FH + .3, b), wood); f.position.set(x, TOP + FH / 2 - .15, z); f.castShadow = f.receiveShadow = true; stage.scene.add(f);
+    });
+    // brass corner caps and a thin inlay line on the frame
+    const brass = new THREE.MeshStandardMaterial({ color: '#d9a740', metalness: .9, roughness: .25 });
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(FW * .32, FW * .36, .06, 32), brass); m.position.set(a * (B / 2 + FW / 2), TOP + FH + .03, b * (B / 2 + FW / 2)); stage.scene.add(m); });
+    // the pockets go down into the board
+    C.POCKETS.forEach(([x, y]) => {
+      const p = W(x, y);
+      const hole = new THREE.Mesh(new THREE.CylinderGeometry(C.PR * KS, C.PR * KS * .9, .5, 32, 1, true), new THREE.MeshBasicMaterial({ color: '#050302', side: THREE.BackSide }));
+      hole.position.set(p.x, TOP - .26, p.z); stage.scene.add(hole);
+    });
+    // legs under the board corners give it weight on the table
+    const legMat = new THREE.MeshStandardMaterial({ color: '#2a1208', roughness: .6 });
+    [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([a, b]) => { const m = new THREE.Mesh(new THREE.BoxGeometry(1.2, .55, 1.2), legMat); m.position.set(a * (B / 2 - .3), -.55, b * (B / 2 - .3)); m.castShadow = true; stage.scene.add(m); });
+  }
+  const geoCoin = () => new THREE.CylinderGeometry(C.RC * KS, C.RC * KS, CH, 40);
+  function makeCoin(c) {
+    const col = COIN_COL[c.c], top = new THREE.MeshPhysicalMaterial({ map: coinTexture(col, 'coin'), roughness: .3, clearcoat: .9, clearcoatRoughness: .15 });
+    const side = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(col).offsetHSL(0, 0, -.08), roughness: .4, clearcoat: .6 });
+    const m = new THREE.Mesh(geoCoin(), [side, top, side]); m.castShadow = true; m.receiveShadow = true;
+    m.userData = { id: c.id, c: c.c }; stage.scene.add(m); return m;
+  }
+  function makeStriker() {
+    const top = new THREE.MeshPhysicalMaterial({ map: coinTexture('#fbf4e2', 'striker'), roughness: .22, clearcoat: 1, clearcoatRoughness: .08 });
+    const side = new THREE.MeshPhysicalMaterial({ color: '#e9dcc0', roughness: .3, clearcoat: .8 });
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(C.RS * KS, C.RS * KS, SHH, 48), [side, top, side]); m.castShadow = true; stage.scene.add(m);
+    // soft glow ring when it is yours to move
+    const ring = new THREE.Mesh(new THREE.RingGeometry(C.RS * KS * 1.15, C.RS * KS * 1.45, 48), new THREE.MeshBasicMaterial({ color: '#fff4dc', transparent: true, opacity: .8, depthWrite: false, toneMapped: false }));
+    ring.rotation.x = -Math.PI / 2; ring.position.y = -SHH / 2 + .01; m.add(ring); m.userData.ring = ring;
+    return m;
+  }
+  // a dashed ribbon along points (thick enough to see on a phone; WebGL lines are always 1 pixel)
+  function ribbonGeo(pts, w, dash, gap) {
+    const pos = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], dx = b.x - a.x, dz = b.z - a.z, L = Math.sqrt(dx * dx + dz * dz); if (L < 1e-4) continue;
+      const ux = dx / L, uz = dz / L, nx = -uz * w / 2, nz = ux * w / 2;
+      for (let t = 0; t < L; t += dash + gap) {
+        const t1 = Math.min(L, t + dash), x0 = a.x + ux * t, z0 = a.z + uz * t, x1 = a.x + ux * t1, z1 = a.z + uz * t1, y = a.y;
+        pos.push(x0 + nx, y, z0 + nz, x0 - nx, y, z0 - nz, x1 + nx, y, z1 + nz, x1 + nx, y, z1 + nz, x0 - nx, y, z0 - nz, x1 - nx, y, z1 - nz);
+      }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); return g;
+  }
+  function makeGuide() {
+    const mat = new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .9, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+    const g = new THREE.Mesh(new THREE.BufferGeometry(), mat); g.renderOrder = 5; g.visible = false; stage.scene.add(g);
+    const pm = new THREE.MeshBasicMaterial({ color: '#ffb020', transparent: true, opacity: .85, depthTest: false, toneMapped: false, side: THREE.DoubleSide });
+    const pw = new THREE.Mesh(new THREE.RingGeometry(1, 1.18, 64, 1, 0, Math.PI * 2), pm); pw.rotation.x = -Math.PI / 2; pw.renderOrder = 6; pw.visible = false; stage.scene.add(pw);
+    const gh = new THREE.Mesh(new THREE.RingGeometry(C.RS * KS * .9, C.RS * KS, 40), new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: .6, depthTest: false, toneMapped: false })); gh.rotation.x = -Math.PI / 2; gh.renderOrder = 5; gh.visible = false; stage.scene.add(gh);
+    return { line: g, power: pw, ghost: gh };
+  }
+
+  // ---------- placing things from the game state ----------
+  function strikerAt(side, x) { const sd = C.SIDES[side]; return [sd.c[0] + sd.r[0] * x, sd.c[1] + sd.r[1] * x]; }
+  function place(st) {
+    Object.values(coins).forEach(m => { m.visible = false; });
+    trophies.forEach(t => stage.scene.remove(t)); trophies = [];
+    const pocketed = {};
+    st.coins.forEach(c => {
+      const m = coins[c.id] || (coins[c.id] = makeCoin(c));
+      m.scale.set(1, 1, 1); m.material.forEach && m.material.forEach(x => { x.transparent = false; x.opacity = 1; });
+      if (c.on) { m.visible = true; const p = W(c.x, c.y); m.position.set(p.x, TOP + CH / 2, p.z); m.rotation.set(0, 0, 0); }
+      else if (c.by !== undefined && c.by >= 0) (pocketed[c.by] = pocketed[c.by] || []).push(m);
+    });
+    // coins a side has won sit in a little stack on the frame by their seat
+    Object.keys(pocketed).forEach(t => {
+      const owner = st.pl.find(p => p.team === +t); if (!owner) return;
+      const sd = C.SIDES[owner.side];
+      pocketed[t].forEach((m, j) => {
+        const along = -14 + (j % 10) * 3.5, out = C.H + 3.2 + Math.floor(j / 10) * 3.3;
+        const bx = sd.c[0] / C.BL * out + sd.r[0] * along, by = sd.c[1] / C.BL * out + sd.r[1] * along, p = W(bx, by);
+        m.visible = true; m.position.set(p.x, TOP + .36 + CH / 2, p.z);
+      });
+    });
+    const a = C.actor(st);
+    if (a >= 0) setStriker(st.pl[a].side, input && input.seat === a ? input.x : defaultX(st, a));
+    stage.dirty();
+  }
+  function defaultX(st, a) { const side = st.pl[a].side; for (let d = 0; d <= C.BX; d += 1) for (const x of [d, -d]) if (C.placeOk(st, side, x)) return x; return 0; }
+  function setStriker(side, x) {
+    sideOf = side; const p = strikerAt(side, x), w = W(p[0], p[1]);
+    striker.visible = true; striker.scale.set(1, 1, 1); striker.position.set(w.x, TOP + SHH / 2, w.z); stage.dirty();
+  }
+  function myTurn() { const st = st0; if (!st || ctx.busy) return -1; const a = C.actor(st); return a >= 0 && mine.includes(a) ? a : -1; }
+
+  // ---------- aiming ----------
+  // where would the striker go? Stops at the first coin, or bounces once off a wall
+  function trace(st, sx, sy, dx, dy, long) {
+    let best = 1e9, hit = null;
+    st.coins.forEach(c => {
+      if (!c.on) return;
+      const fx = sx - c.x, fy = sy - c.y, R = C.RS + C.RC, b = fx * dx + fy * dy, cc = fx * fx + fy * fy - R * R, disc = b * b - cc;
+      if (disc < 0) return; const t = -b - Math.sqrt(disc); if (t > 0.01 && t < best) { best = t; hit = c; }
+    });
+    const lim = C.H - C.RS; let tw = 1e9, nx = 0, ny = 0;
+    if (dx > 0) { const t = (lim - sx) / dx; if (t < tw) { tw = t; nx = -1; ny = 0; } } if (dx < 0) { const t = (-lim - sx) / dx; if (t < tw) { tw = t; nx = 1; ny = 0; } }
+    if (dy > 0) { const t = (lim - sy) / dy; if (t < tw) { tw = t; nx = 0; ny = -1; } } if (dy < 0) { const t = (-lim - sy) / dy; if (t < tw) { tw = t; nx = 0; ny = 1; } }
+    const pts = [[sx, sy]];
+    if (hit && best < tw) {
+      const ex = sx + dx * best, ey = sy + dy * best; pts.push([ex, ey]);
+      let after = null;
+      if (long) { let ux = hit.x - ex, uy = hit.y - ey; const ul = Math.sqrt(ux * ux + uy * uy); ux /= ul; uy /= ul; after = [hit.x, hit.y, hit.x + ux * 14, hit.y + uy * 14]; }
+      return { pts, ghost: [ex, ey], after };
+    }
+    const ex = sx + dx * tw, ey = sy + dy * tw; pts.push([ex, ey]);
+    if (long) { const dot = dx * nx + dy * ny, rx = dx - 2 * dot * nx, ry = dy - 2 * dot * ny; pts.push([ex + rx * 18, ey + ry * 18]); }
+    return { pts, ghost: null, after: null };
+  }
+  function showAim(side, x, a, p, faint) {
+    const st = st0; if (!st) return;
+    const sd = C.SIDES[side], ca = Math.cos(a), sa = Math.sin(a);
+    const dx = sd.f[0] * ca + sd.r[0] * sa, dy = sd.f[1] * ca + sd.r[1] * sa, s = strikerAt(side, x);
+    const mode = st.set.guide;
+    const tr = trace(st, s[0], s[1], dx, dy, mode === 'long');
+    let pts = tr.pts.map(q => W(q[0], q[1]).setY(TOP + SHH + .02));
+    if (mode === 'short') { const end = W(s[0] + dx * 9, s[1] + dy * 9).setY(TOP + SHH + .02); pts = [pts[0], end]; }
+    if (tr.after && mode === 'long') { pts.push(pts[pts.length - 1]); }
+    guide.line.geometry.dispose(); guide.line.geometry = ribbonGeo(pts, .075, .26, .14);
+    guide.line.visible = mode !== 'none'; guide.line.material.opacity = faint ? .5 : .9;
+    if (tr.ghost && mode === 'long') { const g = W(tr.ghost[0], tr.ghost[1]); guide.ghost.position.set(g.x, TOP + .03, g.z); guide.ghost.visible = true; } else guide.ghost.visible = false;
+    // the arrow the hit coin will take
+    if (S._after) { stage.scene.remove(S._after); S._after.geometry.dispose(); S._after = null; }
+    if (tr.after && mode === 'long') {
+      const l = new THREE.Mesh(ribbonGeo([W(tr.after[0], tr.after[1]).setY(TOP + CH + .03), W(tr.after[2], tr.after[3]).setY(TOP + CH + .03)], .07, .5, .001), new THREE.MeshBasicMaterial({ color: '#ffd36b', transparent: true, opacity: faint ? .45 : .85, depthTest: false, toneMapped: false, side: THREE.DoubleSide }));
+      l.renderOrder = 5; stage.scene.add(l); S._after = l;
+    }
+    // the power ring around the striker grows and goes from green to red
+    const w = W(s[0], s[1]); const r = (C.RS + 1 + p * 7) * KS;
+    guide.power.position.set(w.x, TOP + SHH + .03, w.z); guide.power.scale.set(r, r, r); guide.power.visible = p > 0.02;
+    guide.power.material.color.setHSL(.33 - p * .33, .9, .55); guide.power.material.opacity = faint ? .45 : .85;
+    stage.dirty();
+  }
+  function hideAim() { guide.line.visible = guide.power.visible = guide.ghost.visible = false; if (S._after) { stage.scene.remove(S._after); S._after = null; } stage.dirty(); }
+
+  // board point under the finger
+  const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(TOP + SHH / 2)), hitP = new THREE.Vector3();
+  function boardAt(e) {
+    const el = stage.renderer.domElement, r = el.getBoundingClientRect();
+    ndc.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+    ray.setFromCamera(ndc, stage.cam); if (!ray.ray.intersectPlane(plane, hitP)) return null;
+    return [hitP.x / KS, -hitP.z / KS];
+  }
+  function local(side, bx, by) { const sd = C.SIDES[side]; const rx = bx - sd.c[0], ry = by - sd.c[1]; return [rx * sd.r[0] + ry * sd.r[1], rx * sd.f[0] + ry * sd.f[1]]; }
+  function bindInput() {
+    const el = stage.renderer.domElement; let touches = 0;
+    el.addEventListener('pointerdown', e => {
+      touches++; if (touches > 1) { if (input) { input.drag = null; hideAim(); } return; }
+      const me = myTurn(); if (me < 0) return;
+      const st = st0, side = st.pl[me].side, b = boardAt(e); if (!b) return;
+      if (!input || input.seat !== me) input = { seat: me, x: defaultX(st, me) };
+      const l = local(side, b[0], b[1]);
+      const s = strikerAt(side, input.x), dS = Math.sqrt((b[0] - s[0]) ** 2 + (b[1] - s[1]) ** 2);
+      if (dS < 4.2 || (Math.abs(l[1]) < 4.5 && Math.abs(l[0]) < C.BX + 4 && dS > 9)) input.drag = { mode: 'place', side, off: dS < 4.2 ? input.x - l[0] : 0 };
+      else input.drag = { mode: 'aim', side };
+      el.setPointerCapture && el.setPointerCapture(e.pointerId);
+      move(e);
+    });
+    const move = e => {
+      if (!input || !input.drag || myTurn() < 0) return;
+      const b = boardAt(e); if (!b) return; const d = input.drag, side = d.side;
+      if (d.mode === 'place') {
+        const l = local(side, b[0], b[1]); let x = Math.max(-C.BX, Math.min(C.BX, l[0] + d.off));
+        if (!C.placeOk(st0, side, x)) return; // can't sit on a coin
+        input.x = Math.round(x * 100) / 100; setStriker(side, input.x); hideAim(); if (slider) slider.value = input.x;
+        S.onLive && S.onLive({ x: input.x, a: 0, p: 0, on: false });
+        return;
+      }
+      // pull back from the striker: the shot goes the other way
+      const s = strikerAt(side, input.x), px = s[0] - b[0], py = s[1] - b[1], len = Math.sqrt(px * px + py * py);
+      if (len < 1.2) { d.p = 0; hideAim(); return; }
+      const sd = C.SIDES[side], fw = (px * sd.f[0] + py * sd.f[1]) / len, sw = (px * sd.r[0] + py * sd.r[1]) / len;
+      if (fw < 0.06) { d.p = 0; hideAim(); return; } // pulling forward would shoot backwards
+      d.a = Math.max(-1.45, Math.min(1.45, Math.atan2(sw, fw)));
+      d.p = Math.min(1, Math.max(0, (len - 1.2) / 20));
+      d.back = fw > 0;
+      showAim(side, input.x, d.a, d.p, false);
+      S.onLive && S.onLive({ x: input.x, a: d.a, p: d.p, on: true });
+    };
+    el.addEventListener('pointermove', move);
+    const up = () => {
+      touches = Math.max(0, touches - 1);
+      if (!input || !input.drag) return; const d = input.drag; input.drag = null;
+      if (d.mode !== 'aim' || myTurn() < 0) return;
+      hideAim();
+      if (!d.p || d.p < 0.04) { S.onLive && S.onLive({ x: input.x, a: 0, p: 0, on: false }); return; }
+      const me = myTurn();
+      S.onPick && S.onPick(me, { t: 'shot', x: input.x, a: Math.round(d.a * 10000) / 10000, p: Math.round(d.p * 1000) / 1000 });
+    };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', () => { touches = 0; if (input) input.drag = null; hideAim(); });
+  }
+  // a slider for moving the striker exactly (handy on small phones)
+  function makeSlider() {
+    const box = document.createElement('div'); box.id = 'crSlide'; box.className = 'hide';
+    box.innerHTML = '<label for="crX">Striker</label><input id="crX" type="range" min="-22" max="22" step="0.1" value="0">';
+    document.body.appendChild(box);
+    slider = box.querySelector('input');
+    slider.addEventListener('input', () => {
+      const me = myTurn(); if (me < 0) return; const side = st0.pl[me].side, x = +slider.value;
+      if (!input || input.seat !== me) input = { seat: me, x: 0 };
+      if (!C.placeOk(st0, side, x)) return;
+      input.x = x; setStriker(side, x); S.onLive && S.onLive({ x, a: 0, p: 0, on: false });
+    });
+    return box;
+  }
+
+  // ---------- the scene interface used by the game shell ----------
+  S.init = container => {
+    stage = createStage(container, { size: 2 * C.H * KS + (innerWidth < innerHeight ? 2.2 : 3.2), skyTop: '#3b2a5e', skyMid: '#1a1636', rim: '#ffcf8a', felt: '#2b1a10', lamp: 34, el: a => a < 0.8 ? 1.28 : 1.18 });
+    buildBoard();
+    striker = makeStriker(); striker.visible = false;
+    const g = makeGuide(); guide = g; power = g.power; ghost = g.ghost; void power; void ghost;
+    bindInput(); makeSlider();
+  };
+  function faceSide(side) { stage.view.az = [0, Math.PI / 2, Math.PI, -Math.PI / 2][side]; }
+  S.reset = (st, c) => {
+    st0 = st; mine = c.mine || []; input = null; over = null;
+    Object.values(coins).forEach(m => stage.scene.remove(m)); coins = {};
+    // turn the board so your line is at the bottom
+    const me = mine.length === 1 ? st.pl[mine[0]].side : (mine.length ? st.pl[C.actor(st) >= 0 && mine.includes(C.actor(st)) ? C.actor(st) : mine[0]].side : 0);
+    faceSide(me); stage.resetZoom(); stage.placeCam();
+    place(st);
+  };
+  S.resetView = () => { stage.overview(); if (st0) { const me = mine.length === 1 ? st0.pl[mine[0]].side : sideOf; stage.setView({ az: [0, Math.PI / 2, Math.PI, -Math.PI / 2][me] }); } stage.resetZoom(); };
+  S.sync = st => { st0 = st; if (live && C.actor(st) !== live.seat) live = null; hideAim(); place(st); stage.overviewSoon(600); };
+  S.setFollow = v => stage.setFollow(v);
+  S.follow = () => stage.follow;
+  S.turn = p => {
+    if (!st0 || !st0.pl[p]) return;
+    input = null; hideAim();
+    // passing one device around: turn the board to whoever plays
+    if (mine.length > 1 && mine.includes(p)) stage.setView({ az: [0, Math.PI / 2, Math.PI, -Math.PI / 2][st0.pl[p].side] });
+  };
+  S.hud = (st, c) => {
+    st0 = st; ctx = c; mine = c.mine || mine;
+    const me = myTurn();
+    striker.userData.ring.visible = me >= 0;
+    if (slider) {
+      slider.parentNode.classList.toggle('hide', me < 0);
+      if (me >= 0) { if (!input || input.seat !== me) input = { seat: me, x: defaultX(st, me) }; slider.value = input.x; setStriker(st.pl[me].side, input.x); }
+    }
+    stage.dirty();
+  };
+  // another player is aiming
+  S.live = d => {
+    const st = st0; if (!st || ctx.busy || C.actor(st) !== d.seat) return;
+    live = d; const side = st.pl[d.seat].side; setStriker(side, Math.max(-C.BX, Math.min(C.BX, d.x)));
+    if (d.on && d.p > 0.02) showAim(side, d.x, d.a, d.p, true); else hideAim();
+  };
+  S.fast = e => { if (e.k === 'shot') hideAim(); };
+
+  // play a shot exactly as the server played it
+  async function playShot(e, fx) {
+    hideAim(); live = null;
+    const res = C.replay(e, true), fr = res.frames, bodies = res.bodies;
+    const meshes = bodies.map(b => b.id < 0 ? striker : coins[b.id]);
+    striker.visible = true; striker.userData.ring.visible = false;
+    const n = bodies.length, sinking = new Set();
+    const hits = res.hits.slice(), pots = res.pots.slice(), dur = Math.max(300, (fr.length - 1) * 1000 / 60);
+    let lastT = 0;
+    await stage.anim(dur, k => {
+      const f = k * (fr.length - 1), i0 = Math.floor(f), i1 = Math.min(fr.length - 1, i0 + 1), u = f - i0, A = fr[i0], B = fr[i1], t = f / 60;
+      for (let j = 0; j < n; j++) {
+        const m = meshes[j]; if (!m || sinking.has(j)) continue;
+        const ax = A[j * 2], ay = A[j * 2 + 1], bx = B[j * 2], by = B[j * 2 + 1];
+        if (isNaN(ax)) continue;
+        const x = isNaN(bx) ? ax : ax + (bx - ax) * u, y = isNaN(bx) ? ay : ay + (by - ay) * u, w = W(x, y);
+        m.position.x = w.x; m.position.z = w.z;
+        // a little spin while sliding
+        if (!isNaN(bx)) m.rotation.y += Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2) * .02;
+      }
+      // sounds as things touch
+      while (hits.length && hits[0][0] <= t) { const h = hits.shift(); if (t - lastT > .02 || h[2] > 60) { fx.sound.clack && fx.sound.clack(h[1], Math.min(1, h[2] / 250)); lastT = t; } }
+      while (pots.length && pots[0].t <= t) {
+        const pt = pots.shift(), j = bodies.findIndex(b => b.id === pt.id); if (j < 0) continue;
+        sinking.add(j); sink(meshes[j], pt.pk);
+        if (pt.id >= 0) fx.sound.drop && fx.sound.drop(); else fx.sound.foul && fx.sound.foul();
+      }
+    });
+    pots.forEach(pt => { const j = bodies.findIndex(b => b.id === pt.id); if (j >= 0 && !sinking.has(j)) sink(meshes[j], pt.pk); });
+    await new Promise(r => setTimeout(r, 250));
+  }
+  function sink(m, pk) {
+    if (!m) return; const p = W(C.POCKETS[pk][0], C.POCKETS[pk][1]), x0 = m.position.x, z0 = m.position.z, y0 = m.position.y;
+    stage.anim(380, k => { const q = ease.inOut(k); m.position.set(x0 + (p.x - x0) * q, y0 - q * .45, z0 + (p.z - z0) * q); m.scale.setScalar(1 - q * .25); }).then(() => { m.visible = false; m.scale.setScalar(1); });
+  }
+  S.play = async (e, st, fx) => {
+    if (e.k === 'shot') {
+      // the striker starts where the player put it
+      const w = W(e.s[0], e.s[1]); striker.visible = true; striker.scale.set(1, 1, 1); striker.position.set(w.x, TOP + SHH / 2, w.z);
+      // make sure the coins start where they were before the shot
+      e.pre.forEach(([id, x, y]) => { const m = coins[id]; if (!m) return; const p = W(x, y); m.visible = true; m.scale.set(1, 1, 1); m.position.set(p.x, TOP + CH / 2, p.z); });
+      fx.sound.flick && fx.sound.flick();
+      await playShot(e, fx);
+      return;
+    }
+    if (e.k === 'ret') {
+      // coins come back to the middle
+      await Promise.all(e.ids.map(([id, x, y]) => {
+        const m = coins[id]; if (!m) return null; const p = W(x, y); m.visible = true; m.scale.set(1, 1, 1);
+        return stage.anim(520, k => { m.position.set(p.x, TOP + CH / 2 + (1 - ease.out(k)) * 2.5, p.z); });
+      }));
+      return;
+    }
+    if (e.k === 'foul') { fx.banner('Foul!', 1100); await new Promise(r => setTimeout(r, 500)); return; }
+    if (e.k === 'again') { return; }
+    if (e.k === 'board' || e.k === 'rack') { fx.banner(e.k === 'board' ? 'Board won!' : 'New board', 1500); if (e.k === 'board') stage.confetti(new THREE.Vector3(0, TOP, 0), 1); await new Promise(r => setTimeout(r, 1200)); if (e.k === 'rack') place(st); return; }
+    if (e.k === 'win') { stage.overview(); stage.confetti(new THREE.Vector3(0, TOP, 0), 1.6); return; }
+    if (e.k === 'set' || e.k === 'leave' || e.k === 'start') { place(st); return; }
+    if (e.k === 'msg' && /queen/i.test(e.text || '')) { fx.banner(/covered/i.test(e.text) && !/not covered/i.test(e.text) ? 'Queen covered!' : 'Queen!', 1000); await new Promise(r => setTimeout(r, 400)); }
+  };
+  return S;
+}

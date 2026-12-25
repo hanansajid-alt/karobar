@@ -210,6 +210,7 @@ export function startParty(game) {
     sock.on('chat', chatLine);
     sock.on('chatlog', list => (list || []).forEach(chatLine));
     sock.on('notice', n => { if (n && n.text) { toast(String(n.text), n.admin); if (n.admin) logLine(n.text, 'chat'); } });
+    sock.on('live', d => { if (game.scene.live && P.st && d && !mySeats().includes(d.seat)) game.scene.live(d); });
     sock.on('voice', list => { P.voice = Array.isArray(list) ? list : []; renderVoice(); if (P.st) renderPlayers(); if (P.room) renderRoom(); });
     sock.on('kicked', () => { setActive(null); goLobby(); P.room = null; P.roomCode = null; renderRoom(); lobErr('You were removed from the room.'); });
     sock.on('closed', d => { setActive(null); goLobby(); P.room = null; P.roomCode = null; renderRoom(); lobErr((d && d.text) || 'This room was closed.'); });
@@ -376,10 +377,19 @@ export function startParty(game) {
     P.waiting = true; renderHud();
     P.sock.emit('act', { seat, a }, r => { if (!r.ok) { P.waiting = false; toast(r.err || 'That didn\u2019t work.'); renderHud(); } });
   }
+  // a move by one of my seats that may come out of turn (ONU: catch, say ONU)
+  game.scene.onAct = (seat, a) => { if (P.st && mySeats().includes(seat) && !P.busy) dispatch(seat, a); };
+  // what I am doing right now, shown live to the others (Carrom: where I aim)
+  let liveT = 0, livePending = null;
+  game.scene.onLive = d => {
+    if (P.mode !== 'online' || !P.sock) return;
+    livePending = d; if (liveT) return;
+    liveT = setTimeout(() => { liveT = 0; if (livePending) P.sock.emit('live', livePending); livePending = null; }, 110);
+  };
   game.scene.onPick = (seat, a) => { const st = P.st; if (!st) return; const who = E.actor(st); if (who >= 0 && mySeats().includes(who) && !P.busy) dispatch(who, a); };
 
   // ---------------- hud ----------------
-  function renderHud() { if (!P.st) return; renderPlayers(); renderBar(); $('roundPill').textContent = 'Round ' + (P.st.round || 1); $('codePill').textContent = P.mode === 'online' && P.roomCode ? 'Room ' + P.roomCode : ''; $('adminBtn').classList.toggle('hide', !(P.user.admin && P.mode === 'online')); $('roomBtn').classList.toggle('hide', P.mode !== 'online'); $('quitBtn').textContent = P.spectating ? 'Stop watching' : 'Leave game'; renderVoice(); }
+  function renderHud() { if (!P.st) return; renderPlayers(); renderBar(); if (game.scene.hud) game.scene.hud(P.st, { mine: mySeats(), busy: P.busy || P.waiting, local: P.mode === 'local' }); $('roundPill').textContent = 'Round ' + (P.st.round || 1); $('codePill').textContent = P.mode === 'online' && P.roomCode ? 'Room ' + P.roomCode : ''; $('adminBtn').classList.toggle('hide', !(P.user.admin && P.mode === 'online')); $('roomBtn').classList.toggle('hide', P.mode !== 'online'); $('quitBtn').textContent = P.spectating ? 'Stop watching' : 'Leave game'; renderVoice(); }
   function renderPlayers() {
     const st = P.st; if (!st) return;
     const act = E.actor(st), mine = mySeats();
@@ -483,14 +493,15 @@ export function startParty(game) {
     let dsel = ''; for (let d = 0; d < nd; d++) { dsel += '<select data-die>'; for (let v = 1; v <= 6; v++) dsel += '<option>' + v + '</option>'; dsel += '</select>'; }
     const body = `<p style="margin-top:0;color:var(--soft)">Room ${esc(P.roomCode)}. Changes happen straight away.</p>
       <div class="lbl">Player</div><select id="adSeat" style="width:100%">${opts}</select>
-      <div class="lbl">Their next roll</div><div class="row">${dsel}<button class="ghost" data-ad="dice">Set roll</button></div>
+      ${game.noDice ? '' : `<div class="lbl">Their next roll</div><div class="row">${dsel}<button class="ghost" data-ad="dice">Set roll</button></div>`}
       <div class="lbl">${esc(game.adminMoveLabel)}</div><div class="row" id="adMove"></div>
-      <div class="lbl">Lucky number (every roll until you switch it off)</div><div class="row">${dsel.replace(/data-die/g, 'data-lucky')}<button class="ghost" data-ad="lucky">Switch on</button><button class="ghost" data-ad="luckyoff">Switch off</button></div>
+      ${game.noDice ? '' : `<div class="lbl">Lucky number (every roll until you switch it off)</div><div class="row">${dsel.replace(/data-die/g, 'data-lucky')}<button class="ghost" data-ad="lucky">Switch on</button><button class="ghost" data-ad="luckyoff">Switch off</button></div>`}
+      ${game.points ? `<div class="lbl">Points</div><div class="row"><input id="adPts" type="number" value="10" style="width:110px" aria-label="Points to add (use minus to take away)"><button class="ghost" data-ad="cash">Add points</button><span style="color:var(--soft);font-size:13px">Use a minus number to take points away.</span></div>` : ''}
       <div class="lbl">Turn</div><div class="row"><button class="ghost" data-ad="turn">Make it their turn</button><button class="ghost" data-ad="auto">Play this move for them</button><button class="ghost" data-ad="skip">Skip turn</button><button class="ghost" data-ad="bot">Computer plays for them (on/off)</button></div>
       <div class="lbl">Room</div><div class="row"><button class="ghost" data-ad="host">Make host</button><button class="ghost" data-ad="kick">Remove player</button><button class="ghost" data-ad="end">End game</button><button class="danger" data-ad="close">Close room</button></div>
       <div class="lbl">Message to everyone</div><div class="row"><input id="adSay" maxlength="160" style="flex:1" placeholder="Type a message"><button class="ghost" data-ad="say">Send</button></div>`;
     const m = modal('Admin tools', body, [{ label: 'Done', fn: closeModal }]);
-    const fillMove = () => { $('adMove').innerHTML = game.adminMoveHtml(P.st, +$('adSeat').value) + '<button class="ghost" data-ad="move">Move</button>'; };
+    const fillMove = () => { $('adMove').innerHTML = game.adminMoveHtml(P.st, +$('adSeat').value) + (game.adminMoveButtons || '<button class="ghost" data-ad="move">Move</button>'); };
     fillMove(); $('adSeat').onchange = fillMove;
     m.addEventListener('click', e => {
       const b = e.target.closest('[data-ad]'); if (!b) return;
@@ -498,7 +509,8 @@ export function startParty(game) {
       if (op === 'dice') { const v = [...m.querySelectorAll('[data-die]')].map(s => +s.value); o.v = nd > 1 ? v : v[0]; }
       if (op === 'lucky') { const v = [...m.querySelectorAll('[data-lucky]')].map(s => +s.value); o.v = nd > 1 ? v : v[0]; }
       if (op === 'luckyoff') { o.op = 'lucky'; o.v = 'off'; }
-      if (op === 'move') Object.assign(o, game.adminMoveRead(m));
+      if (op === 'move' || op.indexOf('move:') === 0) { o.op = 'move'; Object.assign(o, game.adminMoveRead(m, op.slice(5))); }
+      if (op === 'cash') o.amt = +$('adPts').value | 0;
       if (op === 'say') o.text = $('adSay').value;
       if (op === 'close' && !confirm('Close this room for everyone?')) return;
       P.sock.emit('admin', o, r => toast(r && r.ok ? 'Done.' : (r && r.err) || 'That didn\u2019t work.'));

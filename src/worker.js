@@ -8,24 +8,26 @@ import '../public/js/engine.js';
 import '../public/js/ai.js';
 import '../public/js/ludo-engine.js';
 import '../public/js/snakes-engine.js';
+import '../public/js/carrom-engine.js';
+import '../public/js/onu-engine.js';
 import { DurableObject } from 'cloudflare:workers';
 
-const K = globalThis.K, E = K.Engine, AI = K.AI, LU = K.Ludo, SN = K.Snakes;
+const K = globalThis.K, E = K.Engine, AI = K.AI, LU = K.Ludo, SN = K.Snakes, CR = K.Carrom, ON = K.Onu;
 const BOT_NAMES = ['Ali', 'Sana', 'Bilal', 'Hira', 'Zain', 'Ayesha'];
 const GRACE_MS = 120000; // a player who drops out has 2 minutes to come back
 const IDLE_ROOM_MS = 1000 * 60 * 60 * 24 * 3; // forget rooms nobody has touched for 3 days
 const SESSION_DAYS = 90;
 
 // moments in the games that can play the admin's own sound clip
-const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish'];
+const SOUND_KEYS = ['dice', 'turn', 'win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_plus', 'onu_skip', 'onu_wild', 'onu_catch'];
 const SOUND_MAX = 1500000;
 // settings the admin can change from the Admin panel (stored in the Accounts object)
-const SITE_DEFAULTS = { soundPack: true, tagline: '', games: { ludo: true, snakes: true, tycoon: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
+const SITE_DEFAULTS = { soundPack: true, tagline: '', games: { ludo: true, snakes: true, tycoon: true, carrom: true, onu: true }, pause: { on: false, text: '' }, guests: null, grace: 120, botNames: BOT_NAMES, defaults: {}, snakesBoard: null };
 function cleanSite(x, old) {
   const o = Object.assign({}, SITE_DEFAULTS, old || {}), d = x || {};
   if (d.tagline !== undefined) o.tagline = clean(d.tagline, 120);
   if (d.soundPack !== undefined) o.soundPack = !!d.soundPack;
-  if (d.games) { o.games = Object.assign({}, o.games); ['ludo', 'snakes', 'tycoon'].forEach(g => { if (d.games[g] !== undefined) o.games[g] = !!d.games[g]; }); }
+  if (d.games) { o.games = Object.assign({}, o.games); ['ludo', 'snakes', 'tycoon', 'carrom', 'onu'].forEach(g => { if (d.games[g] !== undefined) o.games[g] = !!d.games[g]; }); }
   if (d.pause) o.pause = { on: !!d.pause.on, text: clean(d.pause.text, 200) };
   if (d.guests !== undefined) o.guests = d.guests === null ? null : !!d.guests;
   if (d.grace !== undefined) o.grace = Math.max(30, Math.min(600, d.grace | 0));
@@ -71,13 +73,17 @@ function simpleGame(G, title, page, tokens) {
     title, page, max: G.maxPlayers, tokens, settings: s => G.settings(s),
     newGame: (s, p, seed) => G.newGame(s, p, seed), apply: (st, i, a) => G.apply(st, i, a), actor: st => G.actor(st), forfeit: (st, i, w) => G.forfeit(st, i, w),
     bot(st) { const who = G.actor(st), a = G.bot(st); return who >= 0 && a ? G.apply(st, who, a) : { ok: false }; },
-    force(a, v) { a.dice = v; }, end: (st, why) => G.end(st, why), skip: st => G.skip(st), move: (st, i, k, to) => G.adminMove(st, i, k, to), cash: null,
+    force(a, v) { a.dice = v; }, end: (st, why) => G.end(st, why), skip: st => G.skip(st), move: (st, i, k, to) => G.adminMove(st, i, k, to),
+    cash: G.adminCash ? (st, i, amt) => G.adminCash(st, i, amt) : null, turn: G.adminTurn ? (st, i) => G.adminTurn(st, i) : null,
+    view: G.view ? (st, seat) => G.view(st, seat) : null,
     winners: st => st.winners && st.winners.length ? st.winners : (st.winner >= 0 ? [st.winner] : []), timer: s => (s && s.timer) || 0,
     bye: n => n + ' left the game.', late: n => n + ' didn\u2019t come back within 2 minutes and leaves the game.'
   };
 }
 GAMES.ludo = simpleGame(LU, 'Ludo', '/ludo', 4);
 GAMES.snakes = simpleGame(SN, 'Saanp Seedhi', '/snakes', 6);
+GAMES.carrom = simpleGame(CR, 'Carrom', '/carrom', 4);
+GAMES.onu = simpleGame(ON, 'ONU', '/onu', 6);
 
 // ---------- Google sign-in ----------
 let JWKS = null, JWKS_AT = 0;
@@ -476,11 +482,29 @@ export class Room extends DurableObject {
     const r = this.room, now = Date.now();
     return r.seats.map((s, i) => (!s.bot && s.offSince && this.sockets(s.pid).length === 0 && r.st && r.st.pl[i] && !r.st.pl[i].out) ? Math.max(0, s.offSince + this.grace - now) : 0);
   }
+  // the game state as this connection may see it (in ONU you only see your own cards)
+  stateFor(att) {
+    const r = this.room, g = this.g;
+    if (!g.view) return r.st;
+    if (att.spec) return g.view(r.st, 'all');
+    return g.view(r.st, r.st.pl.findIndex(p => p.cid === att.pid && !p.bot));
+  }
+  broadcastState(rest) {
+    const r = this.room;
+    if (!this.g.view) { this.broadcast('state', Object.assign({ st: r.st }, rest)); return; }
+    const cache = {};
+    for (const ws of this.sockets()) {
+      const a = ws.deserializeAttachment() || {}; if (!a.joined) continue;
+      const key = a.spec ? 'all' : a.pid;
+      if (!cache[key]) cache[key] = JSON.stringify({ e: 'state', d: Object.assign({ st: this.stateFor(a) }, rest) });
+      try { ws.send(cache[key]); } catch (x) { }
+    }
+  }
   async sendState() {
     const r = this.room; if (!r.st) return;
     r.stateAt = Date.now();
     const t = this.g.timer(r.st.set), a = this.g.actor(r.st);
-    this.broadcast('state', { st: r.st, away: this.away(), awayLeft: this.awayLeft(), gid: r.gid, pics: r.seats.map(s => s.pic || ''), deadline: t && a >= 0 ? t * 1000 + 2500 : 0 });
+    this.broadcastState({ away: this.away(), awayLeft: this.awayLeft(), gid: r.gid, pics: r.seats.map(s => s.pic || ''), deadline: t && a >= 0 ? t * 1000 + 2500 : 0 });
     if (r.st.phase === 'over' && r.recGid !== r.gid) {
       r.recGid = r.gid;
       const w = this.g.winners(r.st);
@@ -699,7 +723,7 @@ export class Room extends DurableObject {
           att.joined = true; att.spec = true; ws.serializeAttachment(att);
           ok({ code: r.code, spectate: true });
           this.send(ws, 'lobby', this.lobbyView()); this.send(ws, 'voice', this.voiceList());
-          if (r.st) { this.send(ws, 'chatlog', r.chat.slice(-30)); this.send(ws, 'state', { st: r.st, away: this.away(), awayLeft: this.awayLeft(), gid: r.gid, pics: r.seats.map(s => s.pic || '') }); }
+          if (r.st) { this.send(ws, 'chatlog', r.chat.slice(-30)); this.send(ws, 'state', { st: this.stateFor(att), away: this.away(), awayLeft: this.awayLeft(), gid: r.gid, pics: r.seats.map(s => s.pic || '') }); }
           return;
         }
         if (!seat && r.st && r.st.phase !== 'over') return fail('That game has already started.');
@@ -793,6 +817,14 @@ export class Room extends DurableObject {
         att.voice = !!(d && d.on); att.mic = !!(d && d.mic); att.spk = !!(d && d.spk); ws.serializeAttachment(att);
         this.broadcastVoice(); return;
       }
+      case 'live': {
+        // what the player is doing right now (where the striker is, where they aim); not saved
+        if (!seat || !r.st || !d || typeof d !== 'object') return;
+        const data = JSON.stringify({ e: 'live', d: { seat: r.seats.indexOf(seat), x: +d.x || 0, a: +d.a || 0, p: +d.p || 0, on: !!d.on } });
+        if (data.length > 300) return;
+        for (const w of this.sockets()) { if (w === ws) continue; const a2 = w.deserializeAttachment() || {}; if (a2.joined) try { w.send(data); } catch (x) { } }
+        return;
+      }
       case 'rtc': {
         const to = clean(d && d.to, 40); if (!to || to === pid || !d.data) return;
         const data = JSON.stringify({ e: 'rtc', d: { from: pid, data: d.data } });
@@ -873,6 +905,7 @@ export class Room extends DurableObject {
       case 'turn': {
         if (!live || !st.pl[i] || st.pl[i].out) return { ok: false, err: 'No such player.' };
         if (r.game === 'tycoon') return { ok: false, err: 'In Desi Tycoon use "Play this move for them" or "Skip turn" instead.' };
+        if (g.turn) { if (!g.turn(st, i)) return { ok: false, err: 'Not now.' }; break; }
         st.turn = i; st.phase = 'roll'; st.moves = []; st.sixes = 0; st.ev.push({ id: ++st.eid, k: 'turn', p: i }); break;
       }
       case 'auto': if (!live) return { ok: false, err: 'No game running.' }; if (g.actor(st) < 0) return { ok: false, err: 'Nothing to play.' }; g.bot(st); break;

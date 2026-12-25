@@ -59,7 +59,7 @@ export function createStage(container, opts) {
     const w = container.clientWidth || innerWidth, h = container.clientHeight || innerHeight;
     renderer.setSize(w, h, false); renderer.domElement.style.width = w + 'px'; renderer.domElement.style.height = h + 'px';
     cam.aspect = w / h; cam.updateProjectionMatrix();
-    view.el = cam.aspect < 0.8 ? 1.12 : 0.98;
+    view.el = opts.el ? opts.el(cam.aspect) : cam.aspect < 0.8 ? 1.12 : 0.98;
     view.dist = fitDist(); placeCam(); dirty();
   }
   addEventListener('resize', resize);

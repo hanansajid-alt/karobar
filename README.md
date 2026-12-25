@@ -1,6 +1,6 @@
 # Desi Adda
 
-A small online games hub for friends: **Ludo**, **Saanp Seedhi** (snakes and ladders) and **Desi Tycoon** (a Pakistan-themed property-trading game), all in 3D, with voice chat. It runs in any modern browser on phones, tablets and computers, and can be installed as an app.
+A small online games hub for friends: **Ludo**, **Carrom**, **ONU** (a colour-matching card game), **Saanp Seedhi** (snakes and ladders) and **Desi Tycoon** (a Pakistan-themed property-trading game), all in 3D, with voice chat. It runs in any modern browser on phones, tablets and computers, and can be installed as an app.
 
 - Sign in with Google (or play as a guest while sign-in isn't set up). Your name, photo and wins follow you.
 - Create a room, send the code or link, add computer players, and play. Each game has many rule options.
@@ -49,5 +49,10 @@ On Cloudflare, `src/worker.js` runs each room as a Durable Object (one small, al
 4. Optional, to keep it awake: in this repository go to **Settings → Secrets and variables → Actions → Variables**. Add a variable named `GAME_URL` with that address. The *Keep game server awake* workflow then pings it every 10 minutes.
 
 ## How it works
+
+- Each game's rules live in one file that runs both in the browser (for games on one device) and on the server: `engine.js` (Desi Tycoon), `ludo-engine.js`, `snakes-engine.js`, `carrom-engine.js`, `onu-engine.js`.
+- On Cloudflare, `src/worker.js` keeps each room in a Durable Object, applies moves, plays for computer players and sends everyone the new state.
+- Carrom shots are simulated on the server with plain arithmetic, so each browser replays the shot exactly and every screen shows the same result.
+- In ONU the server sends each player only their own cards.
 
 `server.js` (Node, Express, Socket.IO) holds each room's game state and applies the rules from `public/js/engine.js`. It also runs the bots from `public/js/ai.js`. Browsers send actions and draw the 3D board with three.js. The rules are original code, and all names and art are original.

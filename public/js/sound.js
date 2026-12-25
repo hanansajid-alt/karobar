@@ -40,11 +40,20 @@
     capture: function () { tone(880, 0.35, 'sawtooth', 0.05, 110); noise(0.25, 0.25); },
     climb: function () { [392, 494, 587, 698, 784].forEach(function (f, i) { setTimeout(function () { tone(f, 0.1, 'triangle', 0.06); }, i * 70); }); },
     hiss: function () { noise(0.7, 0.35); tone(300, 0.6, 'sine', 0.04, 90); },
+    // carrom: wood on wood (k = 0 coin, 1 frame), a coin dropping into a pocket, the striker going in
+    clack: function (k, v) { if (!on) return; var c = ac(); if (!c) return; v = Math.max(0.08, v || 0.5); tone(k ? 180 : 1900 + Math.random() * 500, k ? 0.06 : 0.035, k ? 'triangle' : 'square', 0.05 * v); if (!k) tone(3200, 0.02, 'sine', 0.03 * v); },
+    flick: function () { noise(0.08, 0.25); },
+    drop: function () { tone(520, 0.08, 'triangle', 0.08); setTimeout(function () { tone(260, 0.16, 'sine', 0.08, 140); }, 60); },
+    foul: function () { tone(260, 0.35, 'sawtooth', 0.05, 90); },
+    // cards
+    deal: function () { noise(0.05, 0.18); },
+    snap: function () { noise(0.06, 0.3); tone(900, 0.04, 'triangle', 0.04); },
+    shout: function () { [659, 880, 1047].forEach(function (f, i) { setTimeout(function () { tone(f, 0.16, 'square', 0.05); }, i * 70); }); },
     home: function () { [784, 988, 1175].forEach(function (f, i) { setTimeout(function () { tone(f, 0.18, 'sine', 0.07); }, i * 90); }); }
   };
   // ---------- the admin's own clips (uploaded in the Admin panel) ----------
   // the built-in funny sound pack (files in /sounds), used unless the admin switched it off or uploaded their own
-  var PACK = ['win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish'];
+  var PACK = ['win', 'ty_rent', 'ty_buy', 'ty_build', 'ty_jail', 'ty_go', 'ty_card', 'ty_bankrupt', 'lu_six', 'lu_capture', 'lu_home', 'sn_six', 'sn_snake', 'sn_ladder', 'sn_finish', 'cr_pocket', 'cr_queen', 'cr_foul', 'onu_call', 'onu_catch', 'onu_plus', 'onu_skip', 'onu_wild'];
   var custom = {}, buffers = {}, loading = {}, playing = null;
   function url(key) { var v = custom[key]; return v === 'pack' ? '/sounds/' + key + '.mp3' : '/api/sound/' + key + '?v=' + v; }
   function load(key) {
