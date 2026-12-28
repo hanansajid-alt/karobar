@@ -16,7 +16,10 @@
   function cardName(id) { var c = CARD[id]; if (!c) return 'a card'; return c.c === 'k' ? VNAME[c.v] : CNAME[c.c] + ' ' + (VNAME[c.v] || c.v); }
   function points(id) { var v = CARD[id].v; return /^\d$/.test(v) ? +v : v === 'W' || v === 'W4' ? 50 : 20; }
 
-  var DEFAULTS = { start: 7, draw: 'one', stack: false, seven0: false, strict: false, target: 0, timer: 0 };
+  var DEFAULTS = { start: 7, draw: 'one', stack: false, seven0: false, strict: false, target: 0, places: 'auto', timer: 0 };
+  // how many places to play for (one-hand games): 'auto' = 2 players: the winner; 3: 1st and 2nd; 4 or more: 1st, 2nd and 3rd
+  function placesNeeded(st) { var n = st.pl.length; return st.set.places === 'one' ? 1 : st.set.places === 'all' ? Math.max(1, n - 1) : Math.max(1, Math.min(n - 1, 3)); }
+  var PLACE_NAME = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
   function settings(s) {
     s = s || {}; var o = {};
     o.start = [5, 7, 10].indexOf(+s.start) >= 0 ? +s.start : 7;
@@ -24,6 +27,7 @@
     o.stack = !!s.stack; o.seven0 = !!s.seven0; o.strict = !!s.strict;
     o.target = [0, 200, 500].indexOf(+s.target) >= 0 ? +s.target : 0;
     o.timer = [0, 15, 20, 30].indexOf(+s.timer) >= 0 ? +s.timer : 0;
+    o.places = ['auto', 'one', 'all'].indexOf(s.places) >= 0 ? s.places : 'auto';
     return o;
   }
   function rnd(st) { var x = st.rs >>> 0 || 2463534242; x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; st.rs = x; return x / 4294967296; }
@@ -32,7 +36,7 @@
 
   function newGame(set, players, seed) {
     set = settings(set);
-    var st = { game: 'onu', set: set, rs: (seed >>> 0) || 7654321, eid: 0, ev: [], phase: 'play', turn: 0, dir: 1, winner: -1, winners: [], round: 1, hand: 1 };
+    var st = { game: 'onu', set: set, rs: (seed >>> 0) || 7654321, eid: 0, ev: [], phase: 'play', turn: 0, dir: 1, winner: -1, winners: [], round: 1, hand: 1, rank: [] };
     var used = {}, cols = players.map(function (p) { var c = +p.token; if (c >= 0 && c < 6 && !used[c]) { used[c] = 1; return c; } return -1; });
     cols = cols.map(function (c) { if (c >= 0) return c; for (var x = 0; x < 6; x++) if (!used[x]) { used[x] = 1; return x; } return 0; });
     st.pl = players.map(function (p, i) { return { n: p.name, cid: p.cid, bot: !!p.bot, color: cols[i], out: false, pts: 0 }; });
@@ -55,8 +59,9 @@
     ev(st, { k: 'deal', hand: st.hand, n: st.set.start, top: top, p: st.turn, text: (st.hand > 1 ? 'Hand ' + st.hand + '. ' : '') + st.pl[st.turn].n + ' goes first.' });
     ev(st, { k: 'turn', p: st.turn });
   }
-  function live(st, i) { return !st.pl[i].out; }
-  function liveCount(st) { return st.pl.filter(function (p) { return !p.out; }).length; }
+  // still playing this hand: not left, and not already out of cards in a game played for places
+  function live(st, i) { return !st.pl[i].out && !st.pl[i].done; }
+  function liveCount(st) { return st.pl.filter(function (p) { return !p.out && !p.done; }).length; }
   function nextFrom(st, i, steps) {
     var n = st.pl.length;
     for (var s = 0; s < steps; s++) { for (var k = 0; k < n; k++) { i = (i + st.dir + n) % n; if (live(st, i)) break; } }
@@ -194,7 +199,7 @@
     var target = -1;
     if (st.set.seven0 && c.v === '7') {
       target = a.to | 0;
-      if (target === p || !st.pl[target] || st.pl[target].out) return { ok: false, err: 'Pick a player to swap hands with.' };
+      if (target === p || !st.pl[target] || st.pl[target].out || st.pl[target].done) return { ok: false, err: 'Pick a player to swap hands with.' };
     }
     var shout = false;
     if (a.onu && st.hands[p].length === 2 && !st.called[p]) { st.called[p] = true; shout = true; }
@@ -205,7 +210,15 @@
     ev(st, { k: 'play', p: p, card: id, color: st.color, left: left, text: pl.n + ' plays ' + cardName(id) + (c.c === 'k' ? ' and picks ' + CNAME[st.color] : '') + '.' });
     if (left === 1) { if (!st.called[p]) st.uncalled = p; else if (shout) ev(st, { k: 'onu', p: p, text: pl.n + ': ONU!' }); }
     st.called[p] = false;
-    if (left === 0) return handOver(st, p);
+    if (left === 0) {
+      if (st.set.target) return handOver(st, p);
+      // played for places: this player takes the next place and the others play on
+      pl.done = true; st.rank.push(p);
+      var still = st.pl.map(function (x, i) { return i; }).filter(function (i) { return live(st, i); });
+      var enough = st.rank.length >= placesNeeded(st) || still.length <= 1;
+      ev(st, { k: 'out', p: p, place: st.rank.length, text: pl.n + ' has no cards left! ' + PLACE_NAME[st.rank.length - 1] + ' place.' + (enough ? '' : ' The others play on for ' + PLACE_NAME[st.rank.length] + '.') });
+      if (enough) { if (still.length === 1) st.rank.push(still[0]); return over(st, st.rank[0]); }
+    }
     var skip = false;
     if (c.v === 'S') { skip = true; ev(st, { k: 'skip', p: nextFrom(st, p, 1), text: st.pl[nextFrom(st, p, 1)].n + ' is skipped.' }); }
     if (c.v === 'R') {
@@ -219,7 +232,7 @@
         ev(st, { k: 'stack', p: victim, n: st.stack, text: st.pl[victim].n + ' must draw ' + st.stack + ' or add to it.' });
       } else { draw(st, victim, add, 'plus'); skip = true; }
     }
-    if (target >= 0) {
+    if (target >= 0 && left > 0) {
       var tmp = st.hands[p]; st.hands[p] = st.hands[target]; st.hands[target] = tmp;
       ev(st, { k: 'swap', p: p, with: target, text: pl.n + ' swaps hands with ' + st.pl[target].n + '!' });
       st.uncalled = -1;
@@ -246,7 +259,7 @@
   }
   function over(st, w) {
     st.phase = 'over'; st.winner = w; st.winners = w >= 0 ? [w] : [];
-    ev(st, { k: 'win', p: w, ps: st.winners, text: (w >= 0 ? st.pl[w].n : 'Nobody') + ' wins!' });
+    ev(st, { k: 'win', p: w, ps: st.winners, text: (st.rank && st.rank.length > 1 ? 'Final places: ' + st.rank.map(function (i, n) { return PLACE_NAME[n] + ' ' + st.pl[i].n; }).join(', ') + '.' : null) || (w >= 0 ? st.pl[w].n : 'Nobody') + ' wins!' });
     return { ok: true };
   }
 
@@ -272,7 +285,7 @@
     var id = options[0], act = { t: 'play', id: id };
     if (CARD[id].c === 'k') act.color = bestCol;
     if (st.set.seven0 && CARD[id].v === '7') {
-      var best = -1, bn = 999; st.pl.forEach(function (x, i) { if (i !== p && !x.out && st.hands[i].length < bn) { bn = st.hands[i].length; best = i; } }); act.to = best;
+      var best = -1, bn = 999; st.pl.forEach(function (x, i) { if (i !== p && !x.out && !x.done && st.hands[i].length < bn) { bn = st.hands[i].length; best = i; } }); act.to = best;
     }
     if (hand.length === 2 && rnd(st) < 0.85) act.onu = true;
     return act;
@@ -303,8 +316,8 @@
     if (st.uncalled === p) st.uncalled = -1;
     if (st.appeal) { var ap0 = st.appeal; st.appeal = null; st.phase = ap0.back; }
     ev(st, { k: 'leave', p: p, text: why || (pl.n + ' left the game.') });
-    var left = st.pl.map(function (x, i) { return i; }).filter(function (i) { return !st.pl[i].out; });
-    if (left.length <= 1) { over(st, left.length ? left[0] : -1); return true; }
+    var left = st.pl.map(function (x, i) { return i; }).filter(function (i) { return live(st, i); });
+    if (left.length <= 1) { if (left.length === 1 && st.rank.length) st.rank.push(left[0]); over(st, st.rank.length ? st.rank[0] : left.length ? left[0] : -1); return true; }
     if (st.turn === p) { st.stack = 0; st.stackV = null; st.drawn = -1; st.phase = 'play'; st.turn = nextFrom(st, p, 1); ev(st, { k: 'turn', p: st.turn }); }
     return true;
   }

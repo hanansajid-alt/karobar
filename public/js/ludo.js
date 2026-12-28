@@ -23,14 +23,14 @@ startParty({
     { k: 'master', type: 'chk', label: 'Capture to enter home', hint: 'You must capture at least one token before your tokens can go home.' },
     { k: 'blocks', type: 'chk', label: 'Blocks', hint: 'Two of your tokens on one square block everyone else.' },
     { k: 'teams', type: 'chk', label: 'Teams (4 players)', hint: 'Opposite colours play together. When you finish, you move your partner\u2019s tokens.' },
-    { k: 'ranks', type: 'chk', label: 'Play for every place', hint: 'Keep playing after the winner to decide 2nd, 3rd and last.' }
+    { k: 'places', type: 'sel', label: 'Places', opts: [['auto', 'Depends on players (2: winner, 3: up to 2nd, 4+: up to 3rd)'], ['one', 'Winner only'], ['all', 'Every place']] }
   ],
   rules: set => `<p>Everyone rolls in turn. ${set.startOn === 'any' ? 'Any roll brings a token out of the yard' : set.startOn === '16' ? 'Roll a 1 or a 6 to bring a token out' : 'Roll a 6 to bring a token out'} onto its start square, then move it clockwise round the board and up your coloured lane to the middle.</p>
     <p>Land on a rival's token to send it back to its yard${set.safe ? ', except on the star and start squares, which are safe' : ''}.${set.bonus ? ' A 6, a capture or reaching home gives you another roll.' : ''}${set.triple ? ' Three 6s in a row end your turn.' : ''}</p>
     ${set.master ? '<p><b>Capture to enter home:</b> your tokens keep circling until you have captured someone.</p>' : ''}${set.blocks ? '<p><b>Blocks:</b> two tokens of one colour on a square can\u2019t be passed.</p>' : ''}${set.teams ? '<p><b>Teams:</b> opposite colours are partners and are never captured by each other.</p>' : ''}
     <p>First to bring ${set.toWin === set.tokens ? 'all ' + set.tokens + ' tokens' : set.toWin + ' token' + (set.toWin > 1 ? 's' : '')} home wins. Tap a glowing token to move it.</p>
     <p>Lost your connection? You have 2 minutes to come back: open the game again and you return to your seat. Pressing Leave takes you out straight away.</p>`,
-  chip: (st, i) => { const p = st.pl[i]; const h = p.toks.filter(t => t === L.HOME).length; return p.out ? 'left' : p.done ? 'finished' : h + '/' + st.set.toWin + ' home'; },
+  chip: (st, i) => { const p = st.pl[i]; const h = p.toks.filter(t => t === L.HOME).length; const r = (st.rank || []).indexOf(i); return p.out ? 'left' : r >= 0 && !st.set.teams ? ['1st', '2nd', '3rd', '4th', '5th', '6th'][r] + ' place' : p.done ? 'finished' : h + '/' + st.set.toWin + ' home'; },
   winners: st => (st.winners && st.winners.length ? st.winners : [st.winner]),
   results: st => st.rank && st.rank.length > 1 ? '<p style="text-align:center">' + st.rank.map((i, n) => (n + 1) + '. ' + esc(st.pl[i].n)).join('<br>') + '</p>' : '',
   diceCount: () => 1,

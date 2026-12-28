@@ -7,7 +7,12 @@
   var COLORS = ['Red', 'Green', 'Yellow', 'Blue'];
   var HOME = 105;
 
-  var DEFAULTS = { tokens: 4, toWin: 4, startOn: '6', startOut: false, master: false, safe: true, blocks: false, bonus: true, triple: true, teams: false, ranks: false, timer: 0 };
+  var DEFAULTS = { tokens: 4, toWin: 4, startOn: '6', startOut: false, master: false, safe: true, blocks: false, bonus: true, triple: true, teams: false, places: 'auto', timer: 0 };
+  // how many places to play for: 'auto' = 2 players: the winner; 3: 1st and 2nd; 4 or more: 1st, 2nd and 3rd
+  function placesFrom(s) { return ['auto', 'one', 'all'].indexOf(s.places) >= 0 ? s.places : s.ranks === true ? 'all' : 'auto'; }
+  function placesNeeded(st) { var n = st.pl.length; return st.set.places === 'one' ? 1 : st.set.places === 'all' ? Math.max(1, n - 1) : Math.max(1, Math.min(n - 1, 3)); }
+  var PLACE_NAME = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+
   var PRESETS = {
     classic: { label: 'Classic', s: {} },
     quick: { label: 'Quick', s: { tokens: 4, toWin: 2, startOut: true } },
@@ -19,7 +24,8 @@
     o.tokens = [2, 3, 4].indexOf(+s.tokens) >= 0 ? +s.tokens : 4;
     o.toWin = Math.max(1, Math.min(o.tokens, (+s.toWin | 0) || o.tokens));
     o.startOn = ['6', '16', 'any'].indexOf(String(s.startOn)) >= 0 ? String(s.startOn) : '6';
-    ['startOut', 'master', 'blocks', 'teams', 'ranks'].forEach(function (k) { o[k] = !!s[k]; });
+    ['startOut', 'master', 'blocks', 'teams'].forEach(function (k) { o[k] = !!s[k]; });
+    o.places = placesFrom(s);
     ['safe', 'bonus', 'triple'].forEach(function (k) { o[k] = s[k] === undefined ? DEFAULTS[k] : !!s[k]; });
     o.timer = [0, 10, 15, 30].indexOf(+s.timer) >= 0 ? +s.timer : 0;
     return o;
@@ -136,7 +142,8 @@
       return false;
     }
     var playing = live.filter(function (i) { return !st.pl[i].done; });
-    if (!st.set.ranks && st.rank.length) return over(st, st.rank[0]);
+    // enough places decided: the game ends (the rest don't need to finish)
+    if (st.rank.length && st.rank.length >= placesNeeded(st)) { if (playing.length === 1) st.rank.push(playing[0]); return over(st, st.rank[0]); }
     if (playing.length <= 1) {
       if (playing.length === 1) st.rank.push(playing[0]);
       return over(st, st.rank.length ? st.rank[0] : (live[0] === undefined ? -1 : live[0]));
@@ -146,7 +153,7 @@
   function over(st, w) {
     st.phase = 'over'; st.winner = w; st.moves = [];
     var names = st.winners && st.winners.length > 1 ? st.winners.map(function (i) { return st.pl[i].n; }).join(' & ') : (w >= 0 ? st.pl[w].n : 'Nobody');
-    ev(st, { k: 'win', p: w, ps: st.winners || (w >= 0 ? [w] : []), text: names + (st.winners && st.winners.length > 1 ? ' win!' : ' wins!') });
+    ev(st, { k: 'win', p: w, ps: st.winners || (w >= 0 ? [w] : []), text: (!st.set.teams && (st.rank && st.rank.length > 1 ? 'Final places: ' + st.rank.map(function (i, n) { return PLACE_NAME[n] + ' ' + st.pl[i].n; }).join(', ') + '.' : null)) || names + (st.winners && st.winners.length > 1 ? ' win!' : ' wins!') });
     return true;
   }
 
@@ -171,7 +178,7 @@
       bonus = true;
       if (!pl.done && done(st, m)) {
         pl.done = true; st.rank.push(m);
-        ev(st, { k: 'finish', p: m, place: st.rank.length, text: pl.n + ' brought ' + (st.set.toWin === st.set.tokens ? 'all their tokens' : st.set.toWin + ' token' + (st.set.toWin > 1 ? 's' : '')) + ' home!' });
+        ev(st, { k: 'finish', p: m, place: st.rank.length, text: pl.n + ' brought ' + (st.set.toWin === st.set.tokens ? 'all their tokens' : st.set.toWin + ' token' + (st.set.toWin > 1 ? 's' : '')) + ' home! ' + PLACE_NAME[st.rank.length - 1] + ' place.' + (st.rank.length < placesNeeded(st) && !st.set.teams ? ' The others play on for ' + PLACE_NAME[st.rank.length] + '.' : '') });
       }
     }
     if (checkEnd(st)) return;

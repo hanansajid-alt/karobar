@@ -25,10 +25,10 @@ startParty({
     { k: 'six', type: 'chk', label: 'Roll again on a 6', hint: 'A 6 gives you another turn.' },
     { k: 'triple', type: 'chk', label: 'Three 6s end your turn', hint: 'Three 6s in a row and your turn is over.' },
     { k: 'bump', type: 'chk', label: 'Knock players back', hint: 'Land on someone and they go back to the start.' },
-    { k: 'ranks', type: 'chk', label: 'Play for every place', hint: 'After the winner, keep playing for 2nd, 3rd and the rest.' }
+    { k: 'places', type: 'sel', label: 'Places', opts: [['auto', 'Depends on players (2: winner, 3: up to 2nd, 4+: up to 3rd)'], ['one', 'Winner only'], ['all', 'Every place']] }
   ],
   rules: set => `<p>Take turns rolling ${set.dice === 2 ? 'two dice' : 'the die'} and move that many squares. ${set.startOn === 'any' ? '' : 'You need a ' + set.startOn + ' to get on the board. '}Land at the foot of a <b>seedhi</b> (ladder) and you climb it; land on a <b>saanp</b>'s head and you slide down to its tail.</p>
-    ${set.ranks ? '<p><b>Play for every place:</b> the first to 100 wins, then everyone else keeps playing for 2nd, 3rd and so on.</p>' : ''}
+    <p><b>Places:</b> ${set.places === 'one' ? 'the first winner ends the game.' : set.places === 'all' ? 'after the winner, everyone keeps playing for 2nd, 3rd and the rest.' : 'with 2 players the winner ends the game; with 3, the others play on for 2nd; with 4 or more, they play on for 2nd and 3rd.'}</p>
     <p>${set.finish === 'exact' ? 'You need the exact number to land on 100.' : set.finish === 'bounce' ? 'If you overshoot 100 you bounce back by the extra squares.' : 'Any roll that reaches 100 wins.'}${set.six ? ' A 6 gives another turn.' : ''}${set.triple ? ' Three 6s in a row end your turn.' : ''}${set.bump ? ' Land on another player and they go back to the start.' : ''}</p>
     <p>Lost your connection? You have 2 minutes to come back: open the game again and you return to your seat. Pressing Leave takes you out straight away.</p>`,
   chip: (st, i) => { const p = st.pl[i], r = (st.rank || []).indexOf(i); return p.out ? 'left' : r >= 0 ? ['1st', '2nd', '3rd', '4th', '5th', '6th'][r] + ' place' : p.pos ? 'Square ' + p.pos : (p.started ? 'At the start' : 'Waiting to start'); },

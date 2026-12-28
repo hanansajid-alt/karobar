@@ -16,7 +16,12 @@
     b.snakes.slice(0, 20).forEach(function (p) { var x = pair(p, false); if (x) out.snakes.push(x); });
     return out.snakes.length + out.ladders.length ? out : null;
   }
-  var DEFAULTS = { layout: 'classic', finish: 'exact', six: true, triple: true, startOn: 'any', dice: 1, bump: false, ranks: false, timer: 0 };
+  var DEFAULTS = { layout: 'classic', finish: 'exact', six: true, triple: true, startOn: 'any', dice: 1, bump: false, places: 'auto', timer: 0 };
+  // how many places to play for: 'auto' = 2 players: the winner; 3: 1st and 2nd; 4 or more: 1st, 2nd and 3rd
+  function placesFrom(s) { return ['auto', 'one', 'all'].indexOf(s.places) >= 0 ? s.places : s.ranks === true ? 'all' : 'auto'; }
+  function placesNeeded(st) { var n = st.pl.length; return st.set.places === 'one' ? 1 : st.set.places === 'all' ? Math.max(1, n - 1) : Math.max(1, Math.min(n - 1, 3)); }
+  var PLACE_NAME = ['1st', '2nd', '3rd', '4th', '5th', '6th'];
+
   function settings(s) {
     s = s || {}; var o = {};
     o.layout = LAYOUTS[s.layout] ? s.layout : 'classic';
@@ -24,7 +29,7 @@
     o.startOn = ['any', '6', '1'].indexOf(String(s.startOn)) >= 0 ? String(s.startOn) : 'any';
     o.dice = +s.dice === 2 ? 2 : 1;
     ['six', 'triple'].forEach(function (k) { o[k] = s[k] === undefined ? DEFAULTS[k] : !!s[k]; });
-    o.bump = !!s.bump; o.ranks = !!s.ranks;
+    o.bump = !!s.bump; o.places = placesFrom(s);
     o.timer = [0, 10, 15, 30].indexOf(+s.timer) >= 0 ? +s.timer : 0;
     if (o.layout === 'custom') { var b = checkBoard(s.board); if (b) o.board = b; }
     return o;
@@ -91,11 +96,11 @@
     for (var j = 0; j < st.snakes.length; j++) if (st.snakes[j][0] === sq) return { k: 'snake', i: j, to: st.snakes[j][1] };
     return null;
   }
-  function over(st, w) { st.phase = 'over'; st.winner = w; ev(st, { k: 'win', p: w, ps: w >= 0 ? [w] : [], text: (w >= 0 ? st.pl[w].n : 'Nobody') + ' wins!' }); return true; }
+  function over(st, w) { st.phase = 'over'; st.winner = w; ev(st, { k: 'win', p: w, ps: w >= 0 ? [w] : [], text: (st.rank && st.rank.length > 1 ? 'Final places: ' + st.rank.map(function (i, n) { return PLACE_NAME[n] + ' ' + st.pl[i].n; }).join(', ') + '.' : null) || (w >= 0 ? st.pl[w].n : 'Nobody') + ' wins!' }); return true; }
   function checkEnd(st) {
     if (st.phase === 'over') return true;
     var live = st.pl.map(function (p, i) { return i; }).filter(function (i) { return !st.pl[i].out && !st.pl[i].done; });
-    if (st.rank.length && !st.set.ranks) return over(st, st.rank[0]);
+    if (st.rank.length && st.rank.length >= placesNeeded(st)) { if (live.length === 1) st.rank.push(live[0]); return over(st, st.rank[0]); }
     if (live.length <= 1) {
       if (live.length === 1 && st.rank.length) st.rank.push(live[0]); // the last one left takes the last place
       return over(st, st.rank.length ? st.rank[0] : (live.length ? live[0] : -1));
@@ -107,7 +112,7 @@
   function finish(st, p) {
     var pl = st.pl[p]; if (pl.done) return;
     pl.done = true; st.rank.push(p);
-    ev(st, { k: 'finish', p: p, place: st.rank.length, text: pl.n + ' reached 100! ' + PLACE[st.rank.length - 1] + ' place.' });
+    ev(st, { k: 'finish', p: p, place: st.rank.length, text: pl.n + ' reached 100! ' + PLACE[st.rank.length - 1] + ' place.' + (st.rank.length < placesNeeded(st) ? ' The others play on for ' + PLACE[st.rank.length] + '.' : '') });
   }
 
   function apply(st, p, a) {

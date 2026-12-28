@@ -28,6 +28,7 @@ startParty({
     { k: 'draw', type: 'sel', label: 'When you can\u2019t play', opts: [['one', 'Draw one card'], ['until', 'Draw until you can play']] },
     { k: 'target', type: 'sel', label: 'Length', opts: [[0, 'One hand'], [200, 'First to 200 points'], [500, 'First to 500 points']] },
     { k: 'timer', type: 'sel', label: 'Time for each turn', opts: [[0, 'No limit'], [15, '15 seconds'], [20, '20 seconds'], [30, '30 seconds']] },
+    { k: 'places', type: 'sel', label: 'Places (one-hand games)', opts: [['auto', 'Depends on players (2: winner, 3: up to 2nd, 4+: up to 3rd)'], ['one', 'Winner only'], ['all', 'Every place']] },
     { k: 'stack', type: 'chk', label: 'Stack +2 and +4', hint: 'Answer a +2 with a +2 (or a +4) and pass it on.' },
     { k: 'seven0', type: 'chk', label: 'Sevens and zeros', hint: 'A 7 swaps hands with a player you pick; a 0 passes every hand on.' },
     { k: 'strict', type: 'chk', label: 'Strict Wild +4', hint: 'Only when you have no card of the colour in play.' }
@@ -36,10 +37,11 @@ startParty({
     <p><b>Skip</b>: the next player misses a turn. <b>Reverse</b>: play changes direction (with 2 players it works like Skip). <b>+2</b> and <b>Wild +4</b>: the next player draws and misses their turn${set.stack ? ', unless they answer with their own +2 or +4 and pass the lot on' : ''}.${set.strict ? ' Wild +4 is only allowed when you have no card of the colour in play.' : ''}</p>
     ${set.seven0 ? '<p><b>7</b>: swap hands with a player you choose. <b>0</b>: everyone passes their hand on in the direction of play.</p>' : ''}
     <p><b>ONU!</b> When you play your second-to-last card, say <b>ONU!</b> out loud on the mic (or type ONU in the chat). There is no button to remind you. If someone didn't say it, press <b>Catch</b> before the next player moves. The caught player can say <b>I said ONU!</b>, and then everyone else votes: if most say they heard it, the catch is cancelled. Otherwise they draw 2.</p>
+    ${set.target ? '' : '<p><b>Places:</b> ' + (set.places === 'one' ? 'the first player out of cards wins and the game ends.' : set.places === 'all' ? 'after the winner, everyone keeps playing for 2nd, 3rd and the rest.' : 'with 2 players the winner ends the game; with 3, the others play on for 2nd; with 4 or more, they play on for 2nd and 3rd.') + '</p>'}
     <p>First to get rid of all their cards wins${set.target ? ' the hand and scores points for the cards left in everyone else\u2019s hands (numbers as shown, action cards 20, wild cards 50). First to ' + set.target + ' points wins the game' : ''}.</p>
     <p>Lost your connection? You have 2 minutes to come back: open the game again and you return to your seat. Pressing Leave takes you out straight away.</p>`,
-  chip: (st, i) => { const p = st.pl[i]; if (p.out) return 'left'; const n = count(st, i); return n + (n === 1 ? ' card, ONU!' : ' cards') + (st.set.target ? ', ' + p.pts + ' pts' : ''); },
-  results: st => st.set.target ? '<p style="text-align:center;font-weight:700">' + st.pl.map(p => esc(p.n) + ': ' + p.pts + ' points').join('<br>') + '</p>' : '',
+  chip: (st, i) => { const p = st.pl[i]; if (p.out) return 'left'; const r = (st.rank || []).indexOf(i); if (r >= 0) return ['1st', '2nd', '3rd', '4th', '5th', '6th'][r] + ' place'; const n = count(st, i); return n + (n === 1 ? ' card, ONU!' : ' cards') + (st.set.target ? ', ' + p.pts + ' pts' : ''); },
+  results: st => !st.set.target && st.rank && st.rank.length > 1 ? '<p style="text-align:center;font-weight:700">' + st.rank.map((i, n) => ['1st', '2nd', '3rd', '4th', '5th', '6th'][n] + ': ' + esc(st.pl[i].n)).join('<br>') + '</p>' : st.set.target ? '<p style="text-align:center;font-weight:700">' + st.pl.map(p => esc(p.n) + ': ' + p.pts + ' points').join('<br>') + '</p>' : '',
   winners: st => st.winners || (st.winner >= 0 ? [st.winner] : []),
   actions: (st, seat, api) => {
     if (st.phase === 'drawn') return { msg: 'You drew a card you can play.', buttons: [{ label: 'Play it', fn: () => scene.playCard(st.drawn) }, { label: 'Keep it', cls: 'ghost', fn: () => api.dispatch({ t: 'pass' }) }] };

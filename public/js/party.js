@@ -386,7 +386,8 @@ export function startParty(game) {
       game.scene.turn && game.scene.turn(e.p);
       return;
     }
-    if (e.k === 'win') { Snd.win(); banner(e.text, 2400); }
+    // the banner stays short (the full places list is in the log and the results)
+    if (e.k === 'win') { Snd.win(); const ws = e.ps && e.ps.length ? e.ps : e.p >= 0 ? [e.p] : []; banner(ws.length && st.pl[ws[0]] ? ws.map(i => st.pl[i].n).join(' & ') + (ws.length > 1 ? ' win!' : ' wins!') : e.text, 2400); }
     if (fast) { if (game.scene.fast) game.scene.fast(e); return; }
     // the admin's own clip for this moment replaces the normal sound
     const key = game.soundKey ? game.soundKey(e, st) : null;

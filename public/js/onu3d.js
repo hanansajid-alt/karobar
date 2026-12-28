@@ -293,7 +293,7 @@ export function createOnuScene(colors) {
     picker.onclick = e => { const b = e.target.closest('[data-c]'); if (b) fn(b.dataset.c); else if (e.target.closest('[data-x]') || e.target === picker) closePicker(); };
   }
   function pickPlayer(st, a, fn) {
-    picker.innerHTML = '<div class="pk"><h3>Swap hands with</h3><div class="who">' + st.pl.map((p, i) => i === a || p.out ? '' : `<button data-p="${i}">${window.K.Adda.esc(p.n)} <small>${count(st, i)} cards</small></button>`).join('') + '</div><button class="ghost" data-x>Cancel</button></div>';
+    picker.innerHTML = '<div class="pk"><h3>Swap hands with</h3><div class="who">' + st.pl.map((p, i) => i === a || p.out || p.done ? '' : `<button data-p="${i}">${window.K.Adda.esc(p.n)} <small>${count(st, i)} cards</small></button>`).join('') + '</div><button class="ghost" data-x>Cancel</button></div>';
     picker.classList.remove('hide');
     picker.onclick = e => { const b = e.target.closest('[data-p]'); if (b) fn(+b.dataset.p); else if (e.target.closest('[data-x]') || e.target === picker) closePicker(); };
   }
@@ -392,7 +392,7 @@ export function createOnuScene(colors) {
     if (e.k === 'caught') { sd.taunt && sd.taunt(); fx.banner('Caught! ' + st.pl[e.p].n + ' draws 2', 1600); await wait(500); return; }
     if (e.k === 'swap' || e.k === 'rotate') { fx.banner(e.k === 'swap' ? 'Hands swapped!' : 'Hands passed on!', 1200); layFans(st); renderHand(); await wait(600); return; }
     if (e.k === 'reshuffle') { fx.banner('New deck', 800); layDeck(st); return; }
-    if (e.k === 'out') { stage.confetti(new THREE.Vector3(0, 0, 0), 1); fx.banner(st.pl[e.p].n + ' is out of cards!', 1800); await wait(1400); return; }
+    if (e.k === 'out') { stage.confetti(new THREE.Vector3(0, 0, 0), 1); fx.banner(e.place ? st.pl[e.p].n + ': ' + ['1st', '2nd', '3rd', '4th', '5th', '6th'][e.place - 1] + ' place!' : st.pl[e.p].n + ' is out of cards!', 1800); layFans(st); await wait(1400); return; }
     if (e.k === 'win') { stage.confetti(new THREE.Vector3(0, 0, 0), 1.6); return; }
     if (e.k === 'leave' || e.k === 'start') { layout(st); renderHand(); return; }
   };
