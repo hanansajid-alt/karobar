@@ -81,7 +81,10 @@ export function createStage(container, opts) {
     const now = clock.now();
     if (anims.length) {
       isDirty = true;
-      anims = anims.filter(a => { const k = Math.min(1, (now - a.t0) / a.dur); a.fn(k); if (k >= 1) { a.done(); return false; } return true; });
+      // run each animation; ones started from inside another (a coin dropping in during a shot) are kept, not lost
+      const cur = anims; anims = [];
+      const keep = cur.filter(a => { let k = Math.min(1, (now - a.t0) / a.dur); try { a.fn(k); } catch (e) { k = 1; console.error(e); } if (k >= 1) { a.done(); return false; } return true; });
+      anims = keep.concat(anims);
     }
     if (ticks.length) { isDirty = true; ticks.forEach(f => f(now)); }
     // gentle idle animations (tongues, sparkles) only need ~15 frames a second

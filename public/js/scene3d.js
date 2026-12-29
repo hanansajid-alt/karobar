@@ -814,7 +814,7 @@
     var active = R.anims.length > 0;
     for (var i = R.anims.length - 1; i >= 0; i--) {
       var a = R.anims[i], k = Math.min(1, (now - a.t0) / a.dur);
-      a.fn(k);
+      try { a.fn(k); } catch (e) { k = 1; console.error(e); }
       if (k >= 1) { R.anims.splice(i, 1); a.res(); }
     }
     // tokens easing to targets
